@@ -5,6 +5,7 @@
   "type": "module",
   "description": "LuxShot: a screenshot tool for Windows with mark-up, text recognition and pinned pictures",
   "license": "MIT",
+  "repository": "github:timaTyannn/LuxShot",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
