@@ -177,7 +177,7 @@ h1 span { font-weight: 400; color: var(--ash); }
 .seg button.on { background: var(--paper); color: var(--ink0) !important; }
 
 select {
-  max-width: 168px;
+  max-width: 160px;
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--l2);
