@@ -15,7 +15,11 @@ pub const DEFAULT_COLOR: &str = "#D9C26A";
 pub const PALETTE: [&str; 12] = [
     "#D9C26A", "#C9B79C", "#E09D69", "#E2574C", "#D49A9A", "#A99BD8", "#7FA7C9", "#6FBFB4", "#9DBF8A", "#8C867E", "#EDE8E1", "#0B0B0B",
 ];
-pub const DEFAULT_KEY_AREA: &str = "Ctrl+Alt+S";
+/// The owner's choice (2026-11-28). It is also «Save as» in most programs while LuxShot runs; inside
+/// the overlay it still means «Save as» (hotkeys.rs hands it over).
+pub const DEFAULT_KEY_AREA: &str = "Ctrl+Shift+S";
+/// What the overlay does on Ctrl+Shift+S (src/shot/engine.ts).
+pub const OVERLAY_SAVE_AS: &str = "Ctrl+Shift+S";
 pub const DEFAULT_KEY_OCR: &str = "Ctrl+Alt+T";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -100,6 +104,14 @@ fn word(p: &str) -> String {
             let mut c = p.chars();
             c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
         }
+    }
+}
+
+/// The same shortcut, whatever the spelling («ctrl+shift+s» = «Ctrl+Shift+S» = «Shift+Ctrl+S»).
+pub fn same_key(a: &str, b: &str) -> bool {
+    match (a.parse::<Shortcut>(), b.parse::<Shortcut>()) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
     }
 }
 
@@ -252,6 +264,14 @@ mod tests {
         let s = parse(r#"{"keys": {"area": "Ctrl+Alt+S", "window": "ctrl+alt+s", "screen": "Ctrl+Alt+Q"}}"#).unwrap();
         assert_eq!(s.keys.window, "", "a key already taken by another role is dropped");
         assert_eq!(s.keys.screen, "Ctrl+Alt+Q");
+    }
+
+    #[test]
+    fn the_same_key_however_spelt() {
+        assert!(same_key("Ctrl+Shift+S", "shift+ctrl+s"));
+        assert!(same_key(DEFAULT_KEY_AREA, OVERLAY_SAVE_AS), "the default area key is the overlay's «Save as»");
+        assert!(!same_key("Ctrl+Shift+S", "Ctrl+Alt+S"));
+        assert!(!same_key("nope", "nope"));
     }
 
     #[test]

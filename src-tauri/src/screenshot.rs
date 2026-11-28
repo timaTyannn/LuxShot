@@ -28,6 +28,8 @@ use crate::table;
 pub const LABEL_PREFIX: &str = "shot-";
 /// To an overlay: a new frame is ready (`ShotInfo`).
 const EVENT_SHOT: &str = "luxshot://shot";
+/// To the overlays: «Save as», when its key is also a global key (hotkeys.rs).
+const EVENT_SAVE_AS: &str = "luxshot://save-as";
 /// The custom protocol the overlays and the pins load their pictures from.
 pub const SCHEME: &str = "luxshot";
 /// Room around a pin's picture for its shadow (the window is transparent; CSS draws r10 and the shadow).
@@ -283,6 +285,21 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, label: &str) {
     let only = FRAMES.lock().map(|f| f.len() == 1).unwrap_or(true);
     if has_cursor || only {
         let _ = w.set_focus();
+    }
+}
+
+/// An overlay is on screen now.
+pub fn overlay_open<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.webview_windows().iter().any(|(label, w)| label.starts_with(LABEL_PREFIX) && w.is_visible().unwrap_or(false))
+}
+
+/// The global key that is also the overlay's «Save as» was pressed while an overlay is open: the
+/// overlays do «Save as» (the one with a chosen area acts).
+pub fn forward_save_as<R: Runtime>(app: &AppHandle<R>) {
+    for (label, w) in app.webview_windows() {
+        if label.starts_with(LABEL_PREFIX) && w.is_visible().unwrap_or(false) {
+            let _ = w.emit_to(label.as_str(), EVENT_SAVE_AS, ());
+        }
     }
 }
 

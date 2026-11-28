@@ -41,7 +41,7 @@ export function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T>
 const browserLang = (): string => (navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en");
 
 let demo: View = {
-  settings: { lang: "auto", keys: { area: "Ctrl+Alt+S", window: "", screen: "Ctrl+Alt+Q", ocr: "Ctrl+Alt+T" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "" },
+  settings: { lang: "auto", keys: { area: "Ctrl+Shift+S", window: "", screen: "Ctrl+Alt+Q", ocr: "Ctrl+Alt+T" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "" },
   lang: browserLang(),
   version: "0.1.0",
   dir_label: "",

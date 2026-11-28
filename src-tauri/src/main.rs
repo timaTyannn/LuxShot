@@ -1,4 +1,4 @@
-//! LuxShot: screenshots for Windows. It lives in the tray; a global key (Ctrl+Alt+S by default)
+//! LuxShot: screenshots for Windows. It lives in the tray; a global key (Ctrl+Shift+S by default)
 //! freezes the monitor under the cursor, and an overlay lets you pick an area or a window, mark it up
 //! and copy, save, pin it over the other windows or read its text (Windows OCR, offline).
 //!

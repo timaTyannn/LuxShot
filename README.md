@@ -46,7 +46,7 @@ Windows 11, and installed on almost every Windows 10 with Edge).
 
 | Where | Key | What |
 |---|---|---|
-| anywhere | `Ctrl+Alt+S` | capture an area (changeable in the settings) |
+| anywhere | `Ctrl+Shift+S` | capture an area (changeable in the settings; while LuxShot runs, other programs lose it as «Save as») |
 | anywhere | `Ctrl+Alt+T` | read the text of an area into the clipboard |
 | anywhere | not set | capture a window, the full screen: set them in the settings |
 | choosing | drag / click | an area / the window under the cursor |

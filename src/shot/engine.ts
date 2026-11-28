@@ -170,6 +170,9 @@ export class Engine {
     if (!isTauri()) return this.demo();
     const unlisten = listen<ShotInfo>("luxshot://shot", (e) => this.load(e.payload));
     this.off.push(() => void unlisten.then((f) => f()));
+    // Ctrl+Shift+S may be a global key too: the shell then hands the press over as «Save as»
+    const unlistenSave = listen("luxshot://save-as", () => this.ui.phase === "edit" && void this.act("saveas"));
+    this.off.push(() => void unlistenSave.then((f) => f()));
     invoke<ShotInfo | null>("shot_state").then((s) => s && this.load(s), () => undefined);
   }
 

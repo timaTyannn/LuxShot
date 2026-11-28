@@ -45,8 +45,16 @@ impl Hotkeys {
                 status.insert(role.to_owned(), false);
                 continue;
             };
+            // the overlay's own «Save as» (Ctrl+Shift+S) must still work while it is open, even when the
+            // same combination is a global key: then the press goes to the overlay
+            let save_as = crate::settings::same_key(key, crate::settings::OVERLAY_SAVE_AS);
             let result = app.global_shortcut().on_shortcut(shortcut, move |app, _shortcut, event| {
-                if event.state == ShortcutState::Pressed {
+                if event.state != ShortcutState::Pressed {
+                    return;
+                }
+                if save_as && crate::screenshot::overlay_open(app) {
+                    crate::screenshot::forward_save_as(app);
+                } else {
                     crate::screenshot::start(app, role, false);
                 }
             });
