@@ -43,7 +43,7 @@ const browserLang = (): string => (navigator.language.toLowerCase().startsWith("
 let demo: View = {
   settings: { lang: "auto", keys: { area: "Ctrl+Shift+S", window: "", screen: "Ctrl+Alt+Q", ocr: "Ctrl+Alt+T" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "" },
   lang: browserLang(),
-  version: "0.1.0",
+  version: "0.2.0",
   dir_label: "",
   dir_path: "C:\\Users\\you\\Pictures\\LuxShot",
   file_example: "",
