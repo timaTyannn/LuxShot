@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "shot",
+  "description": "The screenshot overlay (shot.html): hears luxshot://shot, reads its frame (shot_state; the picture itself comes from the luxshot:// protocol), shows itself once drawn, finishes or cancels, puts a pixel's colour or the recognised text on the clipboard and remembers the last mark-up colour.",
+  "windows": ["shot"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-shot-state",
+    "allow-shot-show",
+    "allow-shot-cancel",
+    "allow-shot-finish",
+    "allow-shot-color",
+    "allow-clipboard-write-text"
+  ]
+}

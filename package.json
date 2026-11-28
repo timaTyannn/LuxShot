@@ -1,0 +1,23 @@
+{
+  "name": "luxshot",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "LuxShot: a screenshot tool for Windows with mark-up, text recognition and pinned pictures",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node src/common/logic.test.ts",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.12.4"
+  }
+}
