@@ -87,7 +87,7 @@ export function Overlay() {
       </div>
 
       {/* the hints while choosing */}
-      <div ref={hints} className="pointer-events-none fixed bottom-[120px] left-1/2 flex h-12 -translate-x-1/2 items-center gap-[22px] rounded-[14px] border border-l1 bg-ink0 px-[18px] opacity-0 shadow-panel transition-opacity duration-150">
+      <div ref={hints} className="pointer-events-none fixed bottom-[120px] left-1/2 flex h-12 -translate-x-1/2 items-center gap-6 rounded-[14px] border border-l1 bg-ink0 px-4 opacity-0 shadow-panel transition-opacity duration-150">
         <MouseHint label={t("hintDrag")} />
         <MouseHint label={t("hintClick")} />
         {[
@@ -96,7 +96,7 @@ export function Overlay() {
           ["C", t("hintColor")],
           ["ESC", t("hintCancel")],
         ].map(([k, w]) => (
-          <span key={k} className="flex items-center gap-2 text-[11px] font-medium tracking-[0.08em] whitespace-nowrap text-ash uppercase">
+          <span key={k} className="flex items-center gap-2 text-[11px] tracking-[0.08em] whitespace-nowrap text-ash uppercase">
             <Kc label={k} />
             {w}
           </span>

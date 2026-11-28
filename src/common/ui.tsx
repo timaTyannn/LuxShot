@@ -57,7 +57,7 @@ export function Mouse({ part = "left" }: { part?: "left" | "right" | "wheel" }) 
 /** A mouse and a caps label after it (the hub's mouse hint). */
 export function MouseHint({ part = "left", label }: { part?: "left" | "right" | "wheel"; label: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium tracking-[0.08em] whitespace-nowrap text-ash uppercase">
+    <span className="inline-flex items-center gap-1.5 text-[11px] tracking-[0.08em] whitespace-nowrap text-ash uppercase">
       <Mouse part={part} />
       {label}
     </span>
