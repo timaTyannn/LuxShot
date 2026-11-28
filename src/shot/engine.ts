@@ -362,11 +362,14 @@ export class Engine {
     chip.style.opacity = "1";
   }
 
-  /** 132 × 168: 15 × 15 pixels × 8 with a grid, the colour and HEX, the position. */
+  /**
+   * 132 × 168: 15 × 15 pixels × 8 with a grid, the colour and HEX, the position. Shown while aiming;
+   * gone while dragging an area (it only gets in the way then; the size chip stays).
+   */
   private paintLoupe(): void {
     const el = this.el;
     if (!el) return;
-    const show = this.ui.phase === "pick" && this.img !== null && this.mouse.x >= 0 && (!this.drag || this.drag.kind === "new");
+    const show = this.ui.phase === "pick" && this.img !== null && this.mouse.x >= 0 && !this.drag;
     el.loupe.style.opacity = show ? "1" : "0";
     if (!show || !this.img || !this.shot) return;
     const f = 1 / this.k();
