@@ -1,0 +1,140 @@
+# LuxShot
+
+Screenshots for Windows. Press a key, the screen under the cursor freezes, you pick an area or a window,
+mark it up and copy it, save it, pin it over your other windows, or copy the text in it. Everything
+happens on your computer: LuxShot has no account, no upload and no telemetry, and it makes no network
+requests.
+
+[Русская версия](README.ru.md)
+
+## What it does
+
+- **Area, window or the whole monitor.** Drag for an area, click a highlighted window to take it whole,
+  press `F` for the full monitor. A magnifier shows the pixel under the cursor, its colour and position;
+  `C` copies that colour as HEX.
+- **Mark-up.** Arrow, frame, highlighter, text, pixelation (hides text better than blur) and numbered
+  steps, in six colours. Marks can be moved and deleted, `Ctrl+Z` / `Ctrl+Y` undo and redo.
+- **Copy, save, pin.** The clipboard gets a PNG that keeps every pixel. Files are saved as PNG, JPEG or
+  WebP without a dialog (`Ctrl+Shift+S` asks where). A pinned picture floats over all windows: drag it,
+  scroll to zoom, double-click for 100 %.
+- **Text from the screen.** Windows' own offline OCR reads the selected area and copies the text.
+- **The overlay and pinned pictures never get into a capture**, and «Take» in the settings hides the
+  settings window first.
+- **Tray and global keys.** LuxShot lives in the tray. Every capture mode can have its own key.
+- **Russian and English** interface, following Windows by default.
+
+## Install
+
+1. Download `LuxShot-<version>-windows-x64.exe` from the [Releases](../../releases) page.
+2. Run it. The settings window opens and LuxShot appears in the tray. Close the window: LuxShot keeps
+   running in the tray.
+
+It is one portable file: put it anywhere you like. Windows SmartScreen may warn about an unknown
+publisher, because the exe is not code-signed: choose «More info», then «Run anyway».
+
+Requirements: Windows 10 version 2004 or later, or Windows 11, with the WebView2 runtime (built into
+Windows 11, and installed on almost every Windows 10 with Edge).
+
+## Keys
+
+| Where | Key | What |
+|---|---|---|
+| anywhere | `Ctrl+Alt+S` | capture an area (changeable in the settings) |
+| anywhere | `Ctrl+Alt+T` | read the text of an area into the clipboard |
+| anywhere | not set | capture a window, the full screen: set them in the settings |
+| choosing | drag / click | an area / the window under the cursor |
+| choosing | `F` / `C` / `Esc` | full monitor / copy the pixel's colour / cancel |
+| marking up | `1` … `6` | arrow, frame, marker, text, blur, numbered step |
+| marking up | `Enter`, `Ctrl+C` | copy and close |
+| marking up | `Ctrl+S`, `Ctrl+Shift+S` | save, save as |
+| marking up | `T`, `P` | copy the text, pin over windows |
+| marking up | `Del`, `Ctrl+Z`, `Ctrl+Y` | delete the picked mark, undo, redo |
+| marking up | right click | choose another area |
+| pinned | drag, wheel, double click | move, zoom 25…400 %, 100 % |
+| pinned | right click, `Ctrl+C`, `Ctrl+S`, `Esc` | menu, copy, save, close |
+
+The left click on the tray icon captures an area; its menu has every mode, the screenshots folder and
+the settings.
+
+## Settings
+
+The settings window has: a key for each mode, what happens after a capture (mark-up panel, straight to
+the clipboard, straight to a file), the file format, the mark-up colour, the folder (by default
+`Pictures\LuxShot`), starting with Windows, the interface language and the OCR language.
+
+They are kept in `%APPDATA%\LuxShot\settings.json`, the log in `%APPDATA%\LuxShot\logs`. «Start with
+Windows» is the usual `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry.
+
+## Text recognition languages
+
+LuxShot uses the OCR that comes with Windows language packs. If the settings show no OCR languages, or
+a language is missing, add it in Windows: *Settings → Time & language → Language & region → Add a
+language*, or in PowerShell as administrator, for example for Russian:
+
+```powershell
+Add-WindowsCapability -Online -Name "Language.OCR~~~ru-RU~0.0.1.0"
+```
+
+## Build from source
+
+You need [Rust](https://rustup.rs) 1.90 or later with the MSVC toolchain (Visual Studio Build Tools,
+«Desktop development with C++») and [Node.js](https://nodejs.org) 20 or later.
+
+```powershell
+npm ci
+npm run tauri dev
+```
+
+`npm run tauri dev` starts LuxShot with the pages served live. The pages alone run in a browser too:
+`npm run dev`, then open `http://127.0.0.1:1430/settings.html` or `/shot.html` (a drawn demo desktop,
+nothing is captured).
+
+The release exe:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
+```
+
+It lands in `release\` with its SHA-256. The script rewrites the build machine's paths out of the
+binary and checks that none are left. Add `-Installer` for an NSIS installer as well (Tauri downloads
+the NSIS tools on first use).
+
+Checks:
+
+```powershell
+npm test
+npm run typecheck
+cd src-tauri
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+## How it is put together
+
+| Path | What |
+|---|---|
+| `src-tauri/src/main.rs` | the app: tray, settings window, commands |
+| `src-tauri/src/screenshot.rs` | freezing the monitor, the overlay window, saving, pins, OCR |
+| `src-tauri/src/settings.rs`, `hotkeys.rs` | the settings file and the global keys |
+| `src-tauri/src/clipboard.rs`, `win.rs` | the clipboard, dialogs, autostart, one running copy |
+| `src/shot/` | the overlay: selection, magnifier, mark-up, toasts |
+| `src/pin/` | a pinned picture |
+| `src/settings/` | the settings window |
+| `src/common/` | words in both languages, key recording, icons, colours and fonts |
+| `scripts/` | the release build, the icon drawing |
+
+The frozen frame goes from Rust to the overlay as a plain BMP over LuxShot's own `luxshot://` protocol,
+never as base64 through IPC, so even a 4K monitor appears at once.
+
+## Credits
+
+- The behaviour of the overlay follows [Snow Shot](https://github.com/mg-chao/snow-shot). Snow Shot is
+  GPL-3.0; no code was taken from it, LuxShot is written from scratch.
+- The tool column beside the area and the action row under it follow the layout of Lightshot.
+- LuxShot grew out of Lux, a personal assistant, and keeps its look.
+- Fonts: [Geologica](https://github.com/googlefonts/geologica) and [IBM Plex Mono](https://github.com/IBM/plex),
+  both under the SIL Open Font License 1.1 (`src/assets/fonts`).
+
+## License
+
+[MIT](LICENSE). The fonts keep their own licence (OFL 1.1).
