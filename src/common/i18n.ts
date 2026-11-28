@@ -14,6 +14,7 @@ const D = {
   hintScreen: ["весь экран", "full screen"],
   hintColor: ["цвет пикселя", "pixel colour"],
   hintCancel: ["отмена", "cancel"],
+  hintAll: ["все экраны", "all screens"],
   // the overlay: the panel
   toolArrow: ["Стрелка", "Arrow"],
   toolRect: ["Рамка", "Frame"],
@@ -30,6 +31,9 @@ const D = {
   close: ["Закрыть", "Close"],
   // the overlay: toasts
   ocrDone: ["Текст скопирован", "Text copied"],
+  tableDone: ["Таблица скопирована", "Table copied"],
+  asText: ["Текстом", "As text"],
+  asTextDone: ["Строками, без таблицы", "As lines, no table"],
   ocrNone: ["Текст не найден", "No text found"],
   ocrNoneLine: ["Выдели крупнее или ближе к тексту", "Select a bigger area, closer to the text"],
   show: ["Показать", "Show"],
@@ -127,6 +131,15 @@ export function lines(n: number): string {
   const a = n % 10;
   const b = n % 100;
   return a === 1 && b !== 11 ? "строка" : a >= 2 && a <= 4 && (b < 12 || b > 14) ? "строки" : "строк";
+}
+
+/** «5 строк», «3 столбца» / «5 rows», «1 column»: the word after a number. */
+export function words(n: number, kind: "row" | "column"): string {
+  if (lang === "en") return n === 1 ? kind : `${kind}s`;
+  const forms = kind === "row" ? ["строка", "строки", "строк"] : ["столбец", "столбца", "столбцов"];
+  const a = n % 10;
+  const b = n % 100;
+  return a === 1 && b !== 11 ? forms[0] : a >= 2 && a <= 4 && (b < 12 || b > 14) ? forms[1] : forms[2];
 }
 
 /** Every key has both languages (the test checks it). */

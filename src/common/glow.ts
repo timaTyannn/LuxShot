@@ -29,13 +29,14 @@ const FPS = 30;
 const GAIN = 2.4;
 const MAX_ALPHA = 0.42;
 
-export function mountGlow(parent: HTMLElement): void {
+/** Puts the light into `parent` (first child, behind everything); returns the way to take it out. */
+export function mountGlow(parent: HTMLElement): () => void {
   const canvas = document.createElement("canvas");
   canvas.className = "glow";
   canvas.setAttribute("aria-hidden", "true");
   parent.prepend(canvas);
   const g = canvas.getContext("2d");
-  if (!g) return;
+  if (!g) return () => canvas.remove();
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const born = performance.now();
   let last = 0;
@@ -122,13 +123,21 @@ export function mountGlow(parent: HTMLElement): void {
   };
 
   size();
-  new ResizeObserver(() => {
+  const resize = new ResizeObserver(() => {
     size();
     paint(performance.now() - born);
-  }).observe(parent);
+  });
+  resize.observe(parent);
   document.addEventListener("visibilitychange", start);
   still.addEventListener("change", start);
   start();
+  return () => {
+    cancelAnimationFrame(frame);
+    resize.disconnect();
+    document.removeEventListener("visibilitychange", start);
+    still.removeEventListener("change", start);
+    canvas.remove();
+  };
 }
 
 /** A radial ellipse at (cx, cy) with radii (rx, ry) and colour stops. */

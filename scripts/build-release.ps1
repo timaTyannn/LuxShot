@@ -31,8 +31,8 @@ $flags = @(
 $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
 Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue
 
-if (-not (Test-Path node_modules)) { npm ci }
-if ($Installer) { npx tauri build } else { npx tauri build --no-bundle }
+if (-not (Test-Path node_modules)) { bun install --frozen-lockfile }
+if ($Installer) { bun run tauri build } else { bun run tauri build --no-bundle }
 if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
 
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version

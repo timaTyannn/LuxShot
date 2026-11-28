@@ -2,11 +2,11 @@
  * Icons, drawn 1 : 1 as in Lux's design system: the mark-up panel's icons are the vectors of Figma frame
  * И-05 (node 646:12822, «панель разметки»), each at its own size (8…13 px) with a 1.4 px line, round caps
  * and joins (1.6 for «Copy»); the capture modes' glyphs and the arrow keycaps are the hub's («Инструменты →
- * Скриншот»). `currentColor`, so CSS colours them. Never scaled: a 1.4 px line stays crisp.
+ * Скриншот»). Drawn by `<Icon>` (ui.tsx) in `currentColor`, never scaled: a 1.4 px line stays crisp.
  */
-type Icon = { w: number; h: number; d: string; sw?: number; fill?: string; dash?: string };
+export type IconData = { w: number; h: number; d: string; sw?: number; fill?: string; dash?: string };
 
-const I: Record<string, Icon> = {
+export const ICONS: Record<string, IconData> = {
   // the mark-up tools (И-05)
   arrow: { w: 10, h: 10, d: "M3 0H10V7M0 10L10 0" },
   rect: { w: 11, h: 9, d: "M0 0H11V9H0Z" },
@@ -22,6 +22,8 @@ const I: Record<string, Icon> = {
   save: { w: 12, h: 12, d: "M0 10V12H12V10M6 0V8M6 8L2.5 4.5M6 8L9.5 4.5" },
   copy: { w: 10, h: 12, d: "M2 3H10V12H2ZM0 9V0H7", sw: 1.6 },
   x: { w: 8, h: 8, d: "M8 0L0 8M0 0L8 8" },
+  // a table (the toast after a table was read): a frame, a header line, a column line
+  table: { w: 12, h: 10, d: "M0 0H12V10H0ZM0 3.5H12M5 3.5V10" },
   // the window's own buttons (as the hub's header: thin, 10 px)
   minus: { w: 10, h: 1, d: "M0 0.5H10", sw: 1.2 },
   close: { w: 10, h: 10, d: "M0 0L10 10M10 0L0 10", sw: 1.2 },
@@ -33,22 +35,10 @@ const I: Record<string, Icon> = {
   modeOcr: { w: 26, h: 22, d: "M10 1H2V9M16 1H24V9M10 19H2V11M16 19H24V11M8 6H18M13 6V15", sw: 1.5 },
 };
 
-/** Inline SVG of an icon at its own size (the line's half-width of room around it). */
-export function icon(name: string, cls = ""): string {
-  const i = I[name];
-  if (!i) return "";
+/** The drawn size of an icon: its own size plus its line, so the line is never cut. */
+export function iconBox(name: string): { w: number; h: number; pad: number; sw: number } | null {
+  const i = ICONS[name];
+  if (!i) return null;
   const sw = i.sw ?? 1.4;
-  const pad = sw / 2;
-  const w = +(i.w + sw).toFixed(2);
-  const h = +(i.h + sw).toFixed(2);
-  const dash = i.dash ? ` stroke-dasharray="${i.dash}" stroke-linecap="butt"` : ` stroke-linecap="round"`;
-  const fill = i.fill ? `<path d="${i.fill}" fill="currentColor"/>` : "";
-  return `<svg class="ico ${cls}" width="${w}" height="${h}" viewBox="${-pad} ${-pad} ${w} ${h}" aria-hidden="true"><path d="${i.d}" fill="none" stroke="currentColor" stroke-width="${sw}"${dash} stroke-linejoin="round"/>${fill}</svg>`;
-}
-
-/** LuxShot's mark: the selection's corners around Lux's spark (as the app icon). */
-export function logo(size = 22): string {
-  return `<svg class="logo" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">
-<path d="M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16" fill="none" stroke="#ede8e1" stroke-width="2.2"/>
-<path d="M12 6.5c.3 2.9 2.4 5.1 5.5 5.5-3.1.4-5.2 2.6-5.5 5.5-.3-2.9-2.4-5.1-5.5-5.5 3.1-.4 5.2-2.6 5.5-5.5Z" fill="#e09d69"/></svg>`;
+  return { w: +(i.w + sw).toFixed(2), h: +(i.h + sw).toFixed(2), pad: sw / 2, sw };
 }

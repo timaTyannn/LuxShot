@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 /**
@@ -18,12 +20,16 @@ function tauriCsp(): string {
 }
 
 const headers = { "Content-Security-Policy": tauriCsp() };
+// `vite` (dev) only: React's fast refresh puts a small inline script into each page. The built app keeps
+// the strict policy (no inline scripts there).
+const devHeaders = { "Content-Security-Policy": tauriCsp().replace("script-src 'self'", "script-src 'self' 'unsafe-inline'") };
 const page = (name: string): string => fileURLToPath(new URL(`./${name}.html`, import.meta.url));
 
 // Tauri expects a fixed port: fail if it is taken instead of moving.
 export default defineConfig({
+  plugins: [react(), tailwindcss()],
   clearScreen: false,
-  server: { port: 1430, strictPort: true, host: "127.0.0.1", headers, watch: { ignored: ["**/src-tauri/**"] } },
+  server: { port: 1430, strictPort: true, host: "127.0.0.1", headers: devHeaders, watch: { ignored: ["**/src-tauri/**"] } },
   preview: { headers },
   envPrefix: ["VITE_", "TAURI_ENV_*"],
   build: {
