@@ -25,12 +25,16 @@ requests.
 
 ## Install
 
-1. Download `LuxShot-<version>-windows-x64.exe` from the [Releases](../../releases) page.
-2. Run it. The settings window opens and LuxShot appears in the tray. Close the window: LuxShot keeps
-   running in the tray.
+The [Releases](../../releases) page has two files, pick one:
 
-It is one portable file: put it anywhere you like. Windows SmartScreen may warn about an unknown
-publisher, because the exe is not code-signed: choose «More info», then «Run anyway».
+- `LuxShot_<version>_x64-setup.exe`, the installer: no administrator rights, a Start menu shortcut,
+  removal from *Settings → Apps*. Removing it also drops «Start with Windows», and with «Delete the
+  application data» ticked, the settings and logs.
+- `LuxShot-<version>-windows-x64.exe`, one portable file: put it anywhere and run it.
+
+On start the settings window opens and LuxShot appears in the tray. Close the window: LuxShot keeps
+running in the tray. Windows SmartScreen may warn about an unknown publisher, because the files are not
+code-signed: choose «More info», then «Run anyway».
 
 Requirements: Windows 10 version 2004 or later, or Windows 11, with the WebView2 runtime (built into
 Windows 11, and installed on almost every Windows 10 with Edge).
