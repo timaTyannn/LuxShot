@@ -42,10 +42,10 @@ interface OcrLang {
 }
 
 const MODES: Array<{ role: Role; icon: string; title: Key; line: Key; take: Key }> = [
-  { role: "area", icon: "area", title: "modeArea", line: "modeAreaLine", take: "takeArea" },
-  { role: "window", icon: "window", title: "modeWindow", line: "modeWindowLine", take: "takeWindow" },
-  { role: "screen", icon: "screen", title: "modeScreen", line: "modeScreenLine", take: "takeScreen" },
-  { role: "ocr", icon: "ocr", title: "modeOcr", line: "modeOcrLine", take: "takeOcr" },
+  { role: "area", icon: "modeArea", title: "modeArea", line: "modeAreaLine", take: "takeArea" },
+  { role: "window", icon: "modeWindow", title: "modeWindow", line: "modeWindowLine", take: "takeWindow" },
+  { role: "screen", icon: "modeScreen", title: "modeScreen", line: "modeScreenLine", take: "takeScreen" },
+  { role: "ocr", icon: "modeOcr", title: "modeOcr", line: "modeOcrLine", take: "takeOcr" },
 ];
 const COLORS = ["#D9C26A", "#E2574C", "#9DBF8A", "#7FA7C9", "#EDE8E1", "#0B0B0B"];
 
@@ -114,7 +114,7 @@ function render(): void {
       <div class="brand" data-tauri-drag-region>${logo(22)}<span data-tauri-drag-region>LUXSHOT</span></div>
       <div class="winbtns">
         <button type="button" class="winbtn" data-act="min" title="${t("minimize")}">${icon("minus")}</button>
-        <button type="button" class="winbtn" data-act="hide" title="${t("hideToTray")}">${icon("x")}</button>
+        <button type="button" class="winbtn" data-act="hide" title="${t("hideToTray")}">${icon("close")}</button>
       </div>
     </header>
     <main class="body">

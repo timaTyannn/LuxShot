@@ -61,7 +61,6 @@ body.settings::before {
   transition: color 90ms linear, background 140ms linear;
 }
 .winbtn:hover { color: var(--paper) !important; background: var(--ink2); }
-.winbtn .ico { width: 14px; height: 14px; }
 
 .body { display: flex; flex: 1; min-height: 0; gap: 32px; padding: 24px 28px 18px 36px; }
 
@@ -89,7 +88,6 @@ h1 span { font-weight: 400; color: var(--ash); }
 .mode.on::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--paper); }
 .glyph { display: grid; place-items: center; flex: none; width: 44px; height: 44px; background: var(--ink2); color: var(--ash); }
 .mode.on .glyph { background: var(--ink3); color: var(--paper); }
-.glyph .ico { width: 20px; height: 20px; }
 .txt { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .txt b { font-weight: 500; font-size: 15px; }
 .txt i { font-style: normal; font-size: 12px; color: var(--ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -166,7 +164,7 @@ h1 span { font-weight: 400; color: var(--ash); }
 
 .path { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--paper); }
 .path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.path .ico { color: var(--ash); width: 14px; height: 14px; }
+.path .ico { color: var(--ash); }
 .links { display: flex; gap: 14px; flex: none; }
 .sec .note:last-child { margin-top: 4px; }
 

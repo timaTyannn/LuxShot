@@ -157,7 +157,6 @@ body.shot {
 .shot-wide:hover { transform: scale(1.018); }
 .shot-wide:active { transform: scale(0.965); }
 .shot-wide.copy { border: 0; background: var(--paper); color: var(--ink0); font-weight: 500; }
-.shot-wide.copy .ico { width: 14px; height: 14px; }
 
 /* a button's name after 400 ms, 4 px under it */
 .shot-tip {
@@ -217,7 +216,6 @@ body.shot {
 }
 .shot-toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .shot-toast-ico { position: absolute; left: 17px; top: 17px; color: var(--paper); }
-.shot-toast-ico .ico { width: 12px; height: 12px; }
 .shot-toast-text { position: absolute; left: 41px; right: 14px; top: 12px; display: flex; flex-direction: column; gap: 4px; }
 .shot-toast-text b { padding-right: 90px; font-weight: 500; font-size: 13px; line-height: 16px; white-space: nowrap; }
 .shot-toast-text span { font-size: 12px; line-height: 14px; color: var(--ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -230,7 +228,6 @@ body.shot {
 .shot-toast.err b { color: var(--red); }
 .shot-toast.err > button:not(.shot-toast-x) { right: 34px; color: var(--paper); }
 .shot-toast.err .shot-toast-x { right: 10px; top: 13px; display: grid; place-items: center; width: 16px; height: 16px; color: var(--ash); }
-.shot-toast-x .ico { width: 10px; height: 10px; }
 
 /* «Показать»: the recognised text */
 .shot-textpop {

@@ -57,11 +57,11 @@ interface Sel {
 const COLORS = ["#D9C26A", "#E2574C", "#9DBF8A", "#7FA7C9", "#EDE8E1", "#0B0B0B"];
 /** Keys 1–6; T, P are actions. */
 const TOOLS: Array<{ id: Tool; icon: string; title: Key; key: string }> = [
-  { id: "arrow", icon: "arrowUpRight", title: "toolArrow", key: "1" },
-  { id: "rect", icon: "frame", title: "toolRect", key: "2" },
+  { id: "arrow", icon: "arrow", title: "toolArrow", key: "1" },
+  { id: "rect", icon: "rect", title: "toolRect", key: "2" },
   { id: "marker", icon: "marker", title: "toolMarker", key: "3" },
-  { id: "text", icon: "textT", title: "toolText", key: "4" },
-  { id: "blur", icon: "mosaic", title: "toolBlur", key: "5" },
+  { id: "text", icon: "text", title: "toolText", key: "4" },
+  { id: "blur", icon: "blur", title: "toolBlur", key: "5" },
   { id: "step", icon: "step", title: "toolStep", key: "6" },
 ];
 /** The mosaic's block, CSS px (blocks of 12 hide text better than a blur). */
@@ -738,7 +738,7 @@ function buildBar(): void {
   // the row: what happens to the picture
   btn(bar, "ocr", t("actOcr"), "T", () => void act("ocr"));
   btn(bar, "pin", t("actPin"), "P", () => void act("pin"));
-  btn(bar, "download", t("actSave"), t("actSaveKeys"), () => void act("save"));
+  btn(bar, "save", t("actSave"), t("actSaveKeys"), () => void act("save"));
   line(bar);
   const copy = btn(bar, "copy", t("actCopy"), "ENTER", () => void act("copy"), "shot-wide copy");
   copy.insertAdjacentHTML("beforeend", `<span>${t("actCopy")}</span>`);

@@ -1,6 +1,6 @@
 /* LUX/Button key (Lux design system, Figma 449:26441): a paper face 18 high with r4 and a mono caption
    in ink; under it, 1 px apart, the tray of the same colour: a 5 px curl at each end and a 2 px bar
-   between them. Arrows are drawn (8 px, 1.2 px, round caps), never typed. A label after the key: caps
+   between them. Arrows are drawn chevrons (6 × 3.5, 1.4 px) on keys of their own, never typed. A label after the key: caps
    11, spaced 0.08 em, 8 px away. Hover brightens, press drops the face 1 px and hides the tray. */
 
 .kc {
@@ -39,8 +39,8 @@
     linear-gradient(var(--kc), var(--kc)) center bottom / 100% 2px no-repeat;
   transition: opacity 90ms linear;
 }
-.kc svg { display: block; flex: none; width: 8px; height: 8px; overflow: visible; }
-.kc svg path { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.kc svg { display: block; flex: none; overflow: visible; }
+.kc svg path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 
 /* pressable keys (inside a button or link) */
 .btn-key:hover .kc,

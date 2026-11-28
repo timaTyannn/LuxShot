@@ -1,39 +1,49 @@
 /**
- * Line icons, 16 × 16, 1.4 px (1.2 / 2 where noted) in `currentColor`, so CSS colours them. Drawn for
- * Lux's shtorka; LuxShot keeps the ones it uses.
+ * Icons, drawn 1 : 1 as in Lux's design system: the mark-up panel's icons are the vectors of Figma frame
+ * И-05 (node 646:12822, «панель разметки»), each at its own size (8…13 px) with a 1.4 px line, round caps
+ * and joins (1.6 for «Copy»); the capture modes' glyphs and the arrow keycaps are the hub's («Инструменты →
+ * Скриншот»). `currentColor`, so CSS colours them. Never scaled: a 1.4 px line stays crisp.
  */
-type Icon = { d: string; sw?: number; fill?: boolean };
+type Icon = { w: number; h: number; d: string; sw?: number; fill?: string; dash?: string };
 
 const I: Record<string, Icon> = {
-  arrowUpRight: { d: "M4.5 11.5L11.5 4.5M5.5 4.5H11.5V10.5" },
-  frame: { d: "M3 3.5H13C13.3 3.5 13.5 3.7 13.5 4V12C13.5 12.3 13.3 12.5 13 12.5H3C2.7 12.5 2.5 12.3 2.5 12V4C2.5 3.7 2.7 3.5 3 3.5Z" },
-  marker: { d: "M9.5 2.5L13.5 6.5 7 13H3V9ZM8 4L12 8M2.5 15H13.5" },
-  textT: { d: "M3 3.5H13M8 3.5V13M6 13H10" },
-  mosaic: { d: "M2 2H6V6H2ZM10 2H14V6H10ZM6 6H10V10H6ZM2 10H6V14H2ZM10 10H14V14H10Z", fill: true },
-  step: { d: "M8 1.5C11.6 1.5 14.5 4.4 14.5 8 14.5 11.6 11.6 14.5 8 14.5 4.4 14.5 1.5 11.6 1.5 8 1.5 4.4 4.4 1.5 8 1.5ZM7 6L8.5 5V11" },
-  undo: { d: "M3 7.5A5 5 0 1 1 4.5 11.5M3 3.5V7.5H7" },
-  ocr: { d: "M2 5V2.5H4.5M11.5 2.5H14V5M14 11V13.5H11.5M4.5 13.5H2V11M5.5 5.5H10.5M8 5.5V11" },
-  pin: { d: "M6 1.5H10L9.5 6 12 8.5V10H4V8.5L6.5 6ZM8 10V14.5", sw: 1.2 },
-  download: { d: "M8 2V10.5M4.5 7L8 10.5 11.5 7M2.5 13.5H13.5" },
-  copy: { d: "M5.5 5.5H13.5V13.5H5.5ZM10.5 5.5V2.5H2.5V10.5H5.5", sw: 1.2 },
-  x: { d: "M4 4L12 12M12 4L4 12" },
-  minus: { d: "M3 8H13" },
-  area: { d: "M2 5.5V2H5.5M10.5 2H14V5.5M14 10.5V14H10.5M5.5 14H2V10.5" },
-  window: { d: "M2 3H14V13H2ZM2 6H14" },
-  screen: { d: "M1.5 2.5H14.5V11.5H1.5ZM5.5 14.5H10.5M8 11.5V14.5" },
-  folder: { d: "M1.5 3H6L7.5 4.5H14.5V13.5H1.5Z" },
-  check: { d: "M3 8.5L6.5 12 13 4.5", sw: 1.6 },
-  spark: { d: "M8 1c.5 3.6 3 6.5 7 7-4 .5-6.5 3.4-7 7-.5-3.6-3-6.5-7-7 4-.5 6.5-3.4 7-7Z", fill: true },
+  // the mark-up tools (И-05)
+  arrow: { w: 10, h: 10, d: "M3 0H10V7M0 10L10 0" },
+  rect: { w: 11, h: 9, d: "M0 0H11V9H0Z" },
+  marker: { w: 11, h: 12.5, d: "M6.5 0L10.5 4L4 10.5H0V6.5L6.5 0ZM0 12.5H11" },
+  text: { w: 10, h: 10, d: "M3 10H7M0 0H10M5 0V10" },
+  blur: { w: 12, h: 12, d: "M0 0H4V4H0ZM8 0H12V4H8ZM4 4H8V8H4ZM0 8H4V12H0ZM8 8H12V12H8Z" },
+  step: { w: 13, h: 13, d: "M6.5 0C10.1 0 13 2.9 13 6.5 13 10.1 10.1 13 6.5 13 2.9 13 0 10.1 0 6.5 0 2.9 2.9 0 6.5 0ZM5.5 4L7 3V10" },
+  undo: { w: 11, h: 10, d: "M0.5 3.5C1.6 1.4 3.6 0 6 0 9 0 11 2.2 11 5 11 7.8 8.8 10 6 10 4.2 10 2.6 9.1 1.7 7.7M0 0V4H4" },
+  // the actions (И-05)
+  ocr: { w: 12, h: 12, d: "M6 4V9M0 3V0H3M9 0H12V3M12 9V12H9M3 12H0V9M3 4H9" },
+  pin: { w: 8, h: 12, d: "M2 0H6L5.5 4.5L8 7H0L2.5 4.5L2 0ZM4 7V12" },
+  folder: { w: 13, h: 10.5, d: "M0 0H4.5L6 1.5H13V10.5H0Z" },
+  save: { w: 12, h: 12, d: "M0 10V12H12V10M6 0V8M6 8L2.5 4.5M6 8L9.5 4.5" },
+  copy: { w: 10, h: 12, d: "M2 3H10V12H2ZM0 9V0H7", sw: 1.6 },
+  x: { w: 8, h: 8, d: "M8 0L0 8M0 0L8 8" },
+  // the window's own buttons (as the hub's header: thin, 10 px)
+  minus: { w: 10, h: 1, d: "M0 0.5H10", sw: 1.2 },
+  close: { w: 10, h: 10, d: "M0 0L10 10M10 0L0 10", sw: 1.2 },
+  // the capture modes, 24 across (the hub's «Скриншот» screen): a dashed area, a window, the whole
+  // screen, «T» in corner brackets
+  modeArea: { w: 26, h: 22, d: "M2 2H24V18H2Z", dash: "3 2.5" },
+  modeWindow: { w: 26, h: 22, d: "M2 2H24V18H2Z", fill: "M2 2H24V6H2Z" },
+  modeScreen: { w: 26, h: 22, d: "M1 1H25V16H1ZM8 20H18M13 16V20" },
+  modeOcr: { w: 26, h: 22, d: "M10 1H2V9M16 1H24V9M10 19H2V11M16 19H24V11M8 6H18M13 6V15", sw: 1.5 },
 };
 
-/** Inline SVG markup of an icon (16 × 16 by default; CSS can scale it). */
+/** Inline SVG of an icon at its own size (the line's half-width of room around it). */
 export function icon(name: string, cls = ""): string {
   const i = I[name];
   if (!i) return "";
-  const paint = i.fill
-    ? `fill="currentColor"`
-    : `fill="none" stroke="currentColor" stroke-width="${i.sw ?? 1.4}" stroke-linecap="round" stroke-linejoin="round"`;
-  return `<svg class="ico ${cls}" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="${i.d}" ${paint}/></svg>`;
+  const sw = i.sw ?? 1.4;
+  const pad = sw / 2;
+  const w = +(i.w + sw).toFixed(2);
+  const h = +(i.h + sw).toFixed(2);
+  const dash = i.dash ? ` stroke-dasharray="${i.dash}" stroke-linecap="butt"` : ` stroke-linecap="round"`;
+  const fill = i.fill ? `<path d="${i.fill}" fill="currentColor"/>` : "";
+  return `<svg class="ico ${cls}" width="${w}" height="${h}" viewBox="${-pad} ${-pad} ${w} ${h}" aria-hidden="true"><path d="${i.d}" fill="none" stroke="currentColor" stroke-width="${sw}"${dash} stroke-linejoin="round"/>${fill}</svg>`;
 }
 
 /** LuxShot's mark: the selection's corners around Lux's spark (as the app icon). */
