@@ -46,6 +46,10 @@ windows = { version = "0.62", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
+[dev-dependencies]
+# tauri's mock runtime (`tauri::test`) for the shell's tests: a feature, no new crate
+tauri = { version = "2.12.5", features = ["tray-icon", "image-png", "test"] }
+
 [profile.release]
 codegen-units = 1
 lto = true

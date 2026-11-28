@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::hotkeys::Hotkeys;
 use crate::settings::{Settings, Store};
@@ -133,7 +133,7 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 }
 
 /// Shows the settings window, making it the first time (it shows itself once drawn).
-pub fn open_settings(app: &AppHandle) {
+pub fn open_settings<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(SETTINGS) {
         let _ = w.unminimize();
         let _ = w.show();
@@ -157,7 +157,7 @@ pub fn open_settings(app: &AppHandle) {
 }
 
 /// Windows 11 rounds every window; LuxShot's settings stay square, as the Lux hub.
-fn square_corners(w: &WebviewWindow) {
+fn square_corners<R: Runtime>(w: &WebviewWindow<R>) {
     #[cfg(windows)]
     if let Ok(hwnd) = w.hwnd() {
         use windows::Win32::Graphics::Dwm::{DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute};
@@ -187,7 +187,7 @@ struct SettingsView {
     keys_ok: BTreeMap<String, bool>,
 }
 
-fn view(app: &AppHandle) -> SettingsView {
+fn view<R: Runtime>(app: &AppHandle<R>) -> SettingsView {
     let settings = app.state::<Store>().get();
     let dir = screenshot::save_dir(&settings.dir);
     SettingsView {
@@ -202,7 +202,7 @@ fn view(app: &AppHandle) -> SettingsView {
 }
 
 /// Saves the new settings and applies what changed: the keys, the Run key, the language.
-fn apply(app: &AppHandle, new: Settings) -> Result<(), String> {
+fn apply<R: Runtime>(app: &AppHandle<R>, new: Settings) -> Result<(), String> {
     let store = app.state::<Store>();
     let old = store.get();
     if new.autostart != old.autostart {
@@ -359,4 +359,101 @@ async fn pin_action(window: WebviewWindow, action: String, data: Option<String>)
     let app = window.app_handle().clone();
     let label = window.label().to_owned();
     tauri::async_runtime::spawn_blocking(move || screenshot::pin_action(&app, &label, &action, data.as_deref())).await.map_err(|e| e.to_string())?
+}
+
+/// What the shell's tests share: a mock LuxShot (tauri's mock runtime, no window, no screen) and a turn
+/// lock for the tests that touch process-wide state (the frozen frame, the interface language).
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, MutexGuard};
+
+    use crate::hotkeys::Hotkeys;
+    use crate::settings::Store;
+
+    static TURN: Mutex<()> = Mutex::new(());
+
+    pub fn serial() -> MutexGuard<'static, ()> {
+        TURN.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A fresh folder under the system temp.
+    pub fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("luxshot-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Settings in `dir\settings.json`, screenshots saved to `dir\shots`.
+    pub fn app(dir: &Path) -> tauri::App<tauri::test::MockRuntime> {
+        let store = Store::load(dir.join("settings.json"));
+        let mut s = store.get();
+        s.dir = dir.join("shots").to_string_lossy().into_owned();
+        store.put(s).unwrap();
+        tauri::test::mock_builder()
+            .manage(store)
+            .manage(Hotkeys::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("a mock app")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn settings_change_saves_and_shows() {
+        let _turn = testing::serial();
+        let dir = testing::temp_dir("settings");
+        let app = testing::app(&dir);
+        let h = app.handle();
+        let patch = serde_json::json!({"format": "jpg", "after": "copy", "lang": "en", "color": "#a99bd8"});
+        let new = settings::merge(&h.state::<Store>().get(), &patch).unwrap();
+        apply(h, new).unwrap();
+        let v = view(h);
+        assert_eq!((v.lang, v.settings.format.as_str(), v.settings.after.as_str(), v.settings.color.as_str()), ("en", "jpg", "copy", "#A99BD8"));
+        assert!(v.file_example.starts_with("Screenshot ") && v.file_example.ends_with(".jpg"), "{}", v.file_example);
+        assert_eq!(PathBuf::from(&v.dir_path), dir.join("shots"));
+        assert_eq!(v.version, h.package_info().version.to_string());
+        let on_disk = settings::parse(&std::fs::read_to_string(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(on_disk, v.settings, "the file holds what the window shows");
+        let new = settings::merge(&h.state::<Store>().get(), &serde_json::json!({"lang": "ru"})).unwrap();
+        apply(h, new).unwrap();
+        assert_eq!(view(h).lang, "ru");
+        assert!(view(h).file_example.starts_with("Скриншот "));
+        assert!(settings::merge(&h.state::<Store>().get(), &serde_json::json!({"after": 5})).is_err(), "a wrong type is refused");
+        i18n::set(i18n::Lang::En);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn global_keys_register_pause_and_report() {
+        let _turn = testing::serial();
+        let dir = testing::temp_dir("keys");
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+            .manage(Store::load(dir.join("settings.json")))
+            .manage(Hotkeys::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("a mock app");
+        let h = app.handle();
+        let hk = h.state::<Hotkeys>();
+        // a combination nobody uses, so the test takes nothing from the person's keyboard
+        let keys = settings::Keys { area: "Ctrl+Alt+Shift+F24".into(), window: String::new(), screen: String::new(), ocr: String::new() };
+        hk.apply(h, &keys);
+        assert_eq!(hk.status().get("area"), Some(&true), "{:?}", hk.status());
+        assert_eq!(hk.status().len(), 1, "roles without a key are not reported");
+        hk.pause(h, true, &keys);
+        assert!(hk.is_paused());
+        assert_eq!(hk.status().get("area"), Some(&true), "the window keeps showing the key while listening");
+        hk.pause(h, false, &keys);
+        assert!(!hk.is_paused());
+        assert_eq!(hk.status().get("area"), Some(&true), "registered again");
+        hk.apply(h, &settings::Keys { area: String::new(), window: String::new(), screen: String::new(), ocr: String::new() });
+        assert!(hk.status().is_empty(), "everything let go");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

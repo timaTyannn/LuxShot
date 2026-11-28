@@ -152,6 +152,10 @@ mod tests {
         let rgb = encode(2, 1, png::ColorType::Rgb, &[1, 2, 3, 5, 6, 7]);
         assert_eq!(decode_png(&rgb), Some((2, 1, vec![1, 2, 3, 255, 5, 6, 7, 255])));
         assert_eq!(decode_png(b"not a png"), None);
+        let gray = encode(2, 1, png::ColorType::Grayscale, &[0, 200]);
+        assert_eq!(decode_png(&gray), Some((2, 1, vec![0, 0, 0, 255, 200, 200, 200, 255])));
+        let gray_a = encode(1, 1, png::ColorType::GrayscaleAlpha, &[100, 50]);
+        assert_eq!(decode_png(&gray_a), Some((1, 1, vec![100, 100, 100, 50])));
     }
 
     #[test]

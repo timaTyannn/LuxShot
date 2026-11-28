@@ -290,6 +290,25 @@ mod tests {
     }
 
     #[test]
+    fn known_folders_exist_and_have_names() {
+        // read-only: where Windows keeps «Pictures» and the rest
+        let pictures = Known::Pictures.path().expect("Pictures");
+        assert!(pictures.is_absolute());
+        for k in Known::ALL {
+            assert!(!k.label().is_empty());
+        }
+        assert!(known_folders().iter().any(|(p, _)| *p == pictures));
+        let s = stamp();
+        assert_eq!(s.len(), 19, "{s}");
+        assert!(s.chars().enumerate().all(|(i, c)| match i {
+            4 | 7 => c == '-',
+            10 => c == ' ',
+            13 | 16 => c == '.',
+            _ => c.is_ascii_digit(),
+        }), "{s}");
+    }
+
+    #[test]
     fn autostart_runs_quietly() {
         assert_eq!(autostart_command(Path::new("C:\\Apps\\LuxShot.exe")), "\"C:\\Apps\\LuxShot.exe\" --autostart");
     }

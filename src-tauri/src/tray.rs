@@ -2,7 +2,7 @@
 //! the settings and «Quit». The words follow the interface language ([`relabel`]).
 
 use tauri::{
-    AppHandle, Manager, Wry,
+    AppHandle, Manager, Runtime, Wry,
     image::Image,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
@@ -66,7 +66,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// The language changed: new words for every item.
-pub fn relabel(app: &AppHandle) {
+pub fn relabel<R: Runtime>(app: &AppHandle<R>) {
     if let Some(items) = app.try_state::<TrayItems>() {
         for (id, item) in &items.0 {
             let _ = item.set_text(label(id));
@@ -104,5 +104,27 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
             app.exit(0);
         }
         other => log::debug!("unknown tray item {other}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{Lang, set};
+
+    #[test]
+    fn every_item_speaks_both_languages() {
+        let _turn = crate::testing::serial();
+        let ids = ["area", "window", "screen", "ocr", "folder", "settings", "quit"];
+        set(Lang::Ru);
+        let ru: Vec<&str> = ids.iter().map(|id| label(id)).collect();
+        set(Lang::En);
+        let en: Vec<&str> = ids.iter().map(|id| label(id)).collect();
+        for (i, id) in ids.iter().enumerate() {
+            assert!(!ru[i].is_empty() && !en[i].is_empty(), "{id}");
+            assert_ne!(ru[i], en[i], "{id}");
+        }
+        assert_eq!(label("nope"), "");
+        assert!(Image::from_bytes(TRAY_PNG).is_ok(), "the tray icon decodes");
     }
 }

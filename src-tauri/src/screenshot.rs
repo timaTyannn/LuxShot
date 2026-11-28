@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use base64::Engine;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewUrl, WebviewWindowBuilder};
 
 use crate::i18n::t;
 use crate::settings::Store;
@@ -86,7 +86,7 @@ pub fn mode_of(mode: &str) -> &'static str {
 }
 
 /// Freezes the monitor under the cursor and shows the overlay over it.
-pub fn start(app: &AppHandle, mode: &str, from_settings: bool) {
+pub fn start<R: Runtime>(app: &AppHandle<R>, mode: &str, from_settings: bool) {
     let mode = mode_of(mode);
     if let Some(w) = app.get_webview_window(LABEL)
         && w.is_visible().unwrap_or(false)
@@ -122,7 +122,7 @@ pub fn start(app: &AppHandle, mode: &str, from_settings: bool) {
     if let Ok(mut f) = FRAME.lock() {
         *f = Some(Frame { info: info.clone(), left, top, bgra, from_settings });
     }
-    let place = |win: &tauri::WebviewWindow| {
+    let place = |win: &tauri::WebviewWindow<R>| {
         let _ = win.set_position(PhysicalPosition::new(left, top));
         let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));
     };
@@ -154,7 +154,7 @@ pub fn start(app: &AppHandle, mode: &str, from_settings: bool) {
 }
 
 /// Our own windows stay out of screenshots (the overlay, the pins, the settings).
-pub fn exclude_from_capture(win: &tauri::WebviewWindow) {
+pub fn exclude_from_capture<R: Runtime>(win: &tauri::WebviewWindow<R>) {
     #[cfg(windows)]
     if let Ok(hwnd) = win.hwnd() {
         use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
@@ -173,7 +173,7 @@ pub fn state() -> Option<ShotInfo> {
 }
 
 /// The overlay has drawn the frame: now it may cover the screen (no flash of an empty window).
-pub fn show(app: &AppHandle) {
+pub fn show<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.show();
         let _ = w.set_focus();
@@ -182,7 +182,7 @@ pub fn show(app: &AppHandle) {
 
 /// Left without a result (Esc, right click with nothing chosen): a shot asked from the settings window
 /// brings it back. `done` (a pixel's colour copied) counts as a result.
-pub fn abort(app: &AppHandle, done: bool) {
+pub fn abort<R: Runtime>(app: &AppHandle<R>, done: bool) {
     let from_settings = FRAME.lock().ok().and_then(|f| f.as_ref().map(|f| f.from_settings)).unwrap_or(false);
     cancel(app);
     if from_settings && !done {
@@ -191,7 +191,7 @@ pub fn abort(app: &AppHandle, done: bool) {
 }
 
 /// Done: the overlay hides (kept for the next press) and the frame is let go.
-pub fn cancel(app: &AppHandle) {
+pub fn cancel<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.hide();
     }
@@ -204,7 +204,7 @@ pub fn cancel(app: &AppHandle) {
 /// and `pin`, the chosen format for `save` and `saveas`); `rect` is the area in the frame's physical
 /// pixels (OCR reads the frame itself there). Returns the saved path, or for `ocr` a JSON
 /// `{text, lines, lang}`. The error `no-text` means OCR found nothing.
-pub fn finish(app: &AppHandle, action: &str, data: Option<&str>, rect: [u32; 4]) -> Result<String, String> {
+pub fn finish<R: Runtime>(app: &AppHandle<R>, action: &str, data: Option<&str>, rect: [u32; 4]) -> Result<String, String> {
     let settings = app.state::<Store>().get();
     if action == "ocr" {
         // the overlay stays open: a toast with «Show»
@@ -261,7 +261,7 @@ pub fn finish(app: &AppHandle, action: &str, data: Option<&str>, rect: [u32; 4])
 // ---------------------------------------------------------------- pins
 
 /// A picture over every window («Pin»): its own small window where the area was.
-fn pin(app: &AppHandle, png: Vec<u8>, x: i32, y: i32, w: u32, h: u32, pad: u32) -> Result<(), String> {
+fn pin<R: Runtime>(app: &AppHandle<R>, png: Vec<u8>, x: i32, y: i32, w: u32, h: u32, pad: u32) -> Result<(), String> {
     let id = SEQ.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut p) = PINS.lock() {
         p.get_or_insert_with(HashMap::new).insert(id, png);
@@ -288,7 +288,7 @@ pub fn pin_id(label: &str) -> Option<u32> {
     label.strip_prefix("pin-")?.parse().ok()
 }
 
-pub fn pin_close(app: &AppHandle, label: &str) {
+pub fn pin_close<R: Runtime>(app: &AppHandle<R>, label: &str) {
     if let Some(id) = pin_id(label)
         && let Ok(mut p) = PINS.lock()
         && let Some(map) = p.as_mut()
@@ -302,7 +302,7 @@ pub fn pin_close(app: &AppHandle, label: &str) {
 
 /// «Copy» / «Save» from a pin's menu. `data` is the picture in the chosen format for «Save» (the pin
 /// draws it); «Copy» uses the PNG kept here.
-pub fn pin_action(app: &AppHandle, label: &str, action: &str, data: Option<&str>) -> Result<String, String> {
+pub fn pin_action<R: Runtime>(app: &AppHandle<R>, label: &str, action: &str, data: Option<&str>) -> Result<String, String> {
     let png = pin_id(label)
         .and_then(|id| PINS.lock().ok().and_then(|p| p.as_ref().and_then(|m| m.get(&id).cloned())))
         .ok_or_else(|| t("Картинки уже нет", "The picture is gone").to_owned())?;
@@ -417,7 +417,7 @@ fn write_file(dir: &Path, bytes: &[u8], ext: &str) -> Result<PathBuf, String> {
 }
 
 /// Ctrl+Shift+S: Windows' «Save as» on the UI thread (an STA), the overlay already hidden.
-fn save_as(app: &AppHandle, dir: &Path, bytes: Vec<u8>, ext: &'static str) -> Result<String, String> {
+fn save_as<R: Runtime>(app: &AppHandle<R>, dir: &Path, bytes: Vec<u8>, ext: &'static str) -> Result<String, String> {
     #[cfg(windows)]
     {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -503,7 +503,7 @@ pub fn crop_bgra(fw: u32, fh: u32, bgra: &[u8], [x, y, w, h]: [u32; 4]) -> Optio
 
 // ---------------------------------------------------------------- Windows
 
-fn monitor_under_cursor(app: &AppHandle) -> Option<(i32, i32, i32, i32, f64)> {
+fn monitor_under_cursor<R: Runtime>(app: &AppHandle<R>) -> Option<(i32, i32, i32, i32, f64)> {
     let pos = app.cursor_position().ok()?;
     let m = app.monitor_from_point(pos.x, pos.y).ok().flatten().or_else(|| app.primary_monitor().ok().flatten())?;
     let p = m.position();
@@ -641,9 +641,25 @@ pub struct OcrLang {
     pub name: String,
 }
 
+/// Keeps the process's multithreaded COM apartment alive for good. The `windows` crate caches WinRT
+/// factories (OcrEngine's) process-wide; they belong to the MTA they were made in, and the MTA goes
+/// away when its last thread ends. Without this, listing the OCR languages and then reading text, each
+/// on a short thread of its own, used a dead factory and crashed the app.
+#[cfg(windows)]
+fn keep_mta() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: a plain call; the usage is never released on purpose (the process's lifetime).
+        if let Err(err) = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() } {
+            log::warn!("cannot keep the COM apartment: {err}");
+        }
+    });
+}
+
 /// The OCR languages installed in Windows («Language packs» with «Optical character recognition»).
 #[cfg(windows)]
 pub fn ocr_languages() -> Vec<OcrLang> {
+    keep_mta();
     std::thread::spawn(|| {
         use windows::Media::Ocr::OcrEngine;
         use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
@@ -674,6 +690,7 @@ pub fn ocr_languages() -> Vec<OcrLang> {
 /// thread: the command threads are not COM-ready. Returns the text and the language's own name.
 #[cfg(windows)]
 pub fn ocr(w: u32, h: u32, bgra: &[u8], lang: &str) -> Result<(String, String), String> {
+    keep_mta();
     let bgra = bgra.to_vec();
     let lang = lang.to_owned();
     std::thread::spawn(move || -> Result<(String, String), String> {
@@ -723,6 +740,181 @@ pub fn ocr(_: u32, _: u32, _: &[u8], _: &str) -> Result<(String, String), String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing;
+
+    fn put_frame(n: u32, w: u32, h: u32, bgra: Vec<u8>) {
+        let info = ShotInfo {
+            n,
+            mode: "area".into(),
+            w,
+            h,
+            scale: 1.0,
+            windows: vec![],
+            after: "panel".into(),
+            color: "#D9C26A".into(),
+            format: "png".into(),
+            lang: "en".into(),
+        };
+        *FRAME.lock().unwrap() = Some(Frame { info, left: 0, top: 0, bgra, from_settings: false });
+    }
+
+    fn png_of(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, w, h);
+            enc.set_color(png::ColorType::Rgba);
+            enc.write_header().unwrap().write_image_data(&vec![200; (w * h * 4) as usize]).unwrap();
+        }
+        out
+    }
+
+    fn url(mime: &str, bytes: &[u8]) -> String {
+        format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+    }
+
+    #[test]
+    fn the_protocol_serves_the_frame_and_the_pins() {
+        let _turn = testing::serial();
+        put_frame(7, 2, 1, vec![1, 2, 3, 255, 4, 5, 6, 255]);
+        let r = serve("/frame/7");
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["Content-Type"], "image/bmp");
+        assert_eq!(r.headers()["Access-Control-Allow-Origin"], "*", "the overlay's canvas must stay readable");
+        assert_eq!(r.body(), &bmp(2, 1, &[1, 2, 3, 255, 4, 5, 6, 255]));
+        assert_eq!(serve("/frame/8").status(), 404, "an old frame number");
+        assert_eq!(serve("/frame/x").status(), 404);
+        assert_eq!(serve("/elsewhere").status(), 404);
+        PINS.lock().unwrap().get_or_insert_with(HashMap::new).insert(4242, png_of(1, 1));
+        let r = serve("/pin/4242");
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["Content-Type"], "image/png");
+        PINS.lock().unwrap().as_mut().unwrap().remove(&4242);
+        assert_eq!(serve("/pin/4242").status(), 404);
+        *FRAME.lock().unwrap() = None;
+        assert_eq!(serve("/frame/7").status(), 404, "no frame once the overlay is done");
+    }
+
+    #[test]
+    fn save_writes_each_format_and_lets_the_frame_go() {
+        let _turn = testing::serial();
+        let dir = testing::temp_dir("save");
+        let app = testing::app(&dir);
+        let shots = dir.join("shots");
+        let jpg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 16];
+        let webp = *b"RIFF\x04\0\0\0WEBPVP8 ";
+        for (mime, ext, bytes) in [("image/png", "png", png_of(2, 2)), ("image/jpeg", "jpg", jpg.to_vec()), ("image/webp", "webp", webp.to_vec())] {
+            put_frame(1, 4, 4, vec![255; 64]);
+            let path = finish(app.handle(), "save", Some(&url(mime, &bytes)), [0, 0, 2, 2]).unwrap();
+            let path = PathBuf::from(path);
+            assert_eq!(path.parent(), Some(shots.as_path()), "into the folder the settings name");
+            assert_eq!(path.extension().unwrap(), ext);
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+            assert!(state().is_none(), "a result closes the overlay");
+        }
+        assert_eq!(std::fs::read_dir(&shots).unwrap().count(), 3, "three files, none overwritten");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wrong_requests_fail_and_keep_the_overlay() {
+        let _turn = testing::serial();
+        let dir = testing::temp_dir("wrong");
+        let app = testing::app(&dir);
+        put_frame(2, 4, 4, vec![255; 64]);
+        let jpeg = url("image/jpeg", &[0xFF, 0xD8, 0xFF, 0xE0]);
+        assert!(finish(app.handle(), "copy", Some(&jpeg), [0, 0, 1, 1]).is_err(), "the clipboard takes a PNG only");
+        assert!(finish(app.handle(), "pin", Some(&jpeg), [0, 0, 1, 1]).is_err(), "a pin takes a PNG only");
+        assert!(finish(app.handle(), "fly", Some(&url("image/png", &png_of(1, 1))), [0, 0, 1, 1]).is_err());
+        assert!(finish(app.handle(), "save", None, [0, 0, 1, 1]).is_err(), "nothing to save");
+        assert!(finish(app.handle(), "save", Some("data:image/gif;base64,R0lG"), [0, 0, 1, 1]).is_err());
+        assert!(state().is_some(), "an error leaves the overlay open with a toast");
+        cancel(app.handle());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn text_recognition_reads_the_frame() {
+        let _turn = testing::serial();
+        let dir = testing::temp_dir("ocr");
+        let app = testing::app(&dir);
+        // a white area: Windows OCR runs (offline) and finds nothing
+        put_frame(3, 64, 32, vec![255; 64 * 32 * 4]);
+        match finish(app.handle(), "ocr", None, [0, 0, 64, 32]) {
+            Err(e) if e == "no-text" => {}
+            // a Windows without any OCR language pack
+            Err(e) if e.contains("OCR") => eprintln!("OCR unavailable here: {e}"),
+            other => panic!("unexpected: {other:?}"),
+        }
+        assert!(state().is_some(), "reading text keeps the overlay open");
+        assert!(finish(app.handle(), "ocr", None, [64, 0, 5, 5]).is_err(), "an area outside the frame");
+        cancel(app.handle());
+        assert!(finish(app.handle(), "ocr", None, [0, 0, 5, 5]).is_err(), "no frame any more");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn leaving_lets_the_frame_go() {
+        let _turn = testing::serial();
+        let dir = testing::temp_dir("abort");
+        let app = testing::app(&dir);
+        put_frame(4, 1, 1, vec![0, 0, 0, 255]);
+        assert_eq!(state().map(|s| s.n), Some(4));
+        abort(app.handle(), false);
+        assert!(state().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pins_copy_save_and_close() {
+        let _turn = testing::serial();
+        let dir = testing::temp_dir("pins");
+        let app = testing::app(&dir);
+        assert!(pin_action(app.handle(), "pin-123456", "copy", None).is_err(), "no such pin");
+        assert!(pin_action(app.handle(), "settings", "save", None).is_err(), "not a pin");
+        let png = png_of(3, 3);
+        PINS.lock().unwrap().get_or_insert_with(HashMap::new).insert(777, png.clone());
+        assert!(pin_action(app.handle(), "pin-777", "fly", None).is_err());
+        let saved = pin_action(app.handle(), "pin-777", "save", None).unwrap();
+        assert_eq!(std::fs::read(&saved).unwrap(), png, "a pin saves its own PNG");
+        let jpg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2];
+        let saved = pin_action(app.handle(), "pin-777", "save", Some(&url("image/jpeg", &jpg))).unwrap();
+        assert!(saved.ends_with(".jpg"), "or the picture it drew in the chosen format");
+        pin_close(app.handle(), "pin-777");
+        assert!(PINS.lock().unwrap().as_ref().is_none_or(|m| !m.contains_key(&777)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_names_and_folders() {
+        let stem = file_stem();
+        assert!(stem.starts_with("Скриншот ") || stem.starts_with("Screenshot "), "{stem}");
+        let stamp = stem.rsplit_once(' ').map(|(d, t)| (d.rsplit(' ').next().unwrap_or(""), t)).unwrap();
+        assert_eq!((stamp.0.len(), stamp.1.len()), (10, 8), "«2026-11-28 14.32.05»: {stem}");
+        assert_eq!(save_dir("D:\\Shots"), PathBuf::from("D:\\Shots"));
+        assert_eq!(save_dir(""), default_dir());
+        assert!(default_dir().ends_with("LuxShot"));
+    }
+
+    #[test]
+    fn ocr_languages_are_listed() {
+        for l in ocr_languages() {
+            assert!(!l.tag.is_empty() && !l.name.is_empty(), "{l:?}");
+        }
+    }
+
+    /// The settings list the languages, then the overlay reads text, each on a short thread: this
+    /// crashed the process before `keep_mta`.
+    #[test]
+    fn listing_languages_then_reading_text_does_not_crash() {
+        let _turn = testing::serial();
+        for _ in 0..3 {
+            let _ = ocr_languages();
+            match ocr(32, 16, &[255; 32 * 16 * 4], "") {
+                Ok((text, _)) => assert!(text.trim().is_empty(), "a white area has no text"),
+                Err(e) => assert!(e.contains("OCR"), "{e}"),
+            }
+        }
+    }
 
     #[test]
     fn bmp_is_top_down_32_bit() {

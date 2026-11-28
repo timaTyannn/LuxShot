@@ -15,6 +15,7 @@ import { listen } from "@tauri-apps/api/event";
 import { icon } from "../common/icons.ts";
 import { getLang, lines, setLang, t, type Key } from "../common/i18n.ts";
 import { COLORS, colorName, inkOn } from "../common/palette.ts";
+import { clamp, norm as normIn, placeBars } from "../common/layout.ts";
 import { kc } from "../common/keycap.ts";
 
 interface WinRect {
@@ -630,14 +631,7 @@ function cursorAt(x: number, y: number): string {
   return inSel ? "move" : "default";
 }
 
-const clamp = (v: number, a: number, b: number): number => Math.min(Math.max(v, a), b);
-function norm(x0: number, y0: number, x1: number, y1: number): Sel {
-  const l = clamp(Math.min(x0, x1), 0, innerWidth);
-  const tp = clamp(Math.min(y0, y1), 0, innerHeight);
-  const r = clamp(Math.max(x0, x1), 0, innerWidth);
-  const b = clamp(Math.max(y0, y1), 0, innerHeight);
-  return { x: l, y: tp, w: r - l, h: b - tp };
-}
+const norm = (x0: number, y0: number, x1: number, y1: number): Sel => normIn(x0, y0, x1, y1, { w: innerWidth, h: innerHeight });
 
 function push(m: Mark): void {
   marks.push(m);
@@ -757,29 +751,17 @@ function pickTool(tl: Tool | null): void {
   draw();
 }
 
-/**
- * The row: under the area by its right edge, 10 below; else above it; else inside its bottom. The
- * column: right of the area, 10 away, its bottom level with the area's; else left of it; else inside.
- * If the two would overlap, the column steps up above the row.
- */
+/** The two panels around the area (common/layout.ts `placeBars`). */
 function placeBar(): void {
   if (!sel) return;
-  const w = bar.offsetWidth || 330;
-  const h = bar.offsetHeight || 52;
-  const x = clamp(sel.x + sel.w - w, 8, innerWidth - w - 8);
-  let y = sel.y + sel.h + 10;
-  if (y + h > innerHeight - 8) y = sel.y - h - 10;
-  if (y < 8) y = sel.y + sel.h - h - 14;
-  bar.style.transform = `translate(${x}px, ${y}px)`;
-  const cw = tools.offsetWidth || 52;
-  const ch = tools.offsetHeight || 380;
-  let cx = sel.x + sel.w + 10;
-  if (cx + cw > innerWidth - 8) cx = sel.x - cw - 10;
-  if (cx < 8) cx = sel.x + sel.w - cw - 14;
-  let cy = clamp(sel.y + sel.h - ch, 8, innerHeight - ch - 8);
-  const overlap = cx < x + w && cx + cw > x && cy < y + h && cy + ch > y;
-  if (overlap) cy = clamp(y - ch - 10, 8, innerHeight - ch - 8);
-  tools.style.transform = `translate(${cx}px, ${cy}px)`;
+  const p = placeBars(
+    sel,
+    { w: bar.offsetWidth || 330, h: bar.offsetHeight || 52 },
+    { w: tools.offsetWidth || 52, h: tools.offsetHeight || 380 },
+    { w: innerWidth, h: innerHeight },
+  );
+  bar.style.transform = `translate(${p.row.x}px, ${p.row.y}px)`;
+  tools.style.transform = `translate(${p.col.x}px, ${p.col.y}px)`;
 }
 
 let tipTimer = 0;

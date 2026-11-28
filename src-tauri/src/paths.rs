@@ -17,3 +17,16 @@ pub fn settings_file() -> PathBuf {
 pub fn logs_dir() -> PathBuf {
     data_dir().join("logs")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_lives_in_one_folder() {
+        let data = data_dir();
+        assert!(data.ends_with("LuxShot") || data.ends_with("LuxShot-data"));
+        assert_eq!(settings_file(), data.join("settings.json"));
+        assert_eq!(logs_dir(), data.join("logs"));
+    }
+}

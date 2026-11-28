@@ -86,6 +86,7 @@ mod tests {
 
     #[test]
     fn words_follow_the_language() {
+        let _turn = crate::testing::serial();
         set(Lang::Ru);
         assert_eq!(t("Выход", "Quit"), "Выход");
         set(Lang::En);

@@ -103,11 +103,19 @@ Checks:
 
 ```powershell
 npm test
+npm run coverage
 npm run typecheck
 cd src-tauri
 cargo test
 cargo clippy --all-targets -- -D warnings
 ```
+
+`npm test` checks the pages' logic without a browser: the words in both languages, key recording, the
+panels' layout around the area, the keycaps, icons and colours (`npm run coverage` shows it covers
+those modules fully). `cargo test` drives the shell on tauri's mock runtime, with no window and no
+screen capture: saving in each format, refusals, text recognition on a blank area, the frame protocol,
+pins, the settings file and the global keys (on Ctrl+Alt+Shift+F24, so nothing of yours is taken).
+What needs a real screen (freezing the monitor, the clipboard, the dialogs) is checked by hand.
 
 ## How it is put together
 

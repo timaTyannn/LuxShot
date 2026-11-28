@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "node src/common/logic.test.ts",
+    "coverage": "node --test --experimental-test-coverage src/common/logic.test.ts",
     "tauri": "tauri"
   },
   "devDependencies": {

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::settings::Keys;
@@ -25,7 +25,7 @@ impl Hotkeys {
     }
 
     /// Registers what `keys` asks for (everything of ours is unregistered first).
-    pub fn apply(&self, app: &AppHandle, keys: &Keys) {
+    pub fn apply<R: Runtime>(&self, app: &AppHandle<R>, keys: &Keys) {
         let Ok(mut registered) = self.registered.lock() else { return };
         for shortcut in registered.drain(..) {
             if let Err(err) = app.global_shortcut().unregister(shortcut) {
@@ -73,7 +73,7 @@ impl Hotkeys {
 
     /// While the settings window records a combination, our keys are off (else pressing the current
     /// key would take a screenshot instead of being recorded).
-    pub fn pause(&self, app: &AppHandle, paused: bool, keys: &Keys) {
+    pub fn pause<R: Runtime>(&self, app: &AppHandle<R>, paused: bool, keys: &Keys) {
         self.paused.store(paused, Ordering::SeqCst);
         self.apply(app, keys);
     }
