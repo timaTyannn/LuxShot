@@ -95,7 +95,7 @@ The release exe:
 powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
 ```
 
-It lands in `release\` with its SHA-256. The script rewrites the build machine's paths out of the
+It lands in `release\` (GitHub shows each release file's SHA-256). The script rewrites the build machine's paths out of the
 binary and checks that none are left. Add `-Installer` for an NSIS installer as well (Tauri downloads
 the NSIS tools on first use).
 

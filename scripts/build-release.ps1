@@ -53,6 +53,6 @@ foreach ($needle in @($userDir, $userDir.Replace("\", "/"), $userDir.Replace("\"
   }
 }
 
+# GitHub shows each release file's SHA-256 itself; the hash is only printed here
 $hash = (Get-FileHash $out -Algorithm SHA256).Hash
-"{0}  {1}" -f $hash.ToLower(), (Split-Path $out -Leaf) | Set-Content (Join-Path release "SHA256SUMS.txt") -Encoding ascii
 Write-Host "built $out ($([math]::Round((Get-Item $out).Length / 1MB, 1)) MB), sha256 $hash"
