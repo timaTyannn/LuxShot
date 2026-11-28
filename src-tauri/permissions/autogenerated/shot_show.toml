@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shot-show"
+description = "Enables the shot_show command without any pre-configured scope."
+commands.allow = ["shot_show"]
+
+[[permission]]
+identifier = "deny-shot-show"
+description = "Denies the shot_show command without any pre-configured scope."
+commands.deny = ["shot_show"]

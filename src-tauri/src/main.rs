@@ -1,0 +1,362 @@
+//! LuxShot: screenshots for Windows. It lives in the tray; a global key (Ctrl+Alt+S by default)
+//! freezes the monitor under the cursor, and an overlay lets you pick an area or a window, mark it up
+//! and copy, save, pin it over the other windows or read its text (Windows OCR, offline).
+//!
+//! `LuxShot.exe` opens the settings; `LuxShot.exe --autostart` (how Windows starts it) goes straight to
+//! the tray. A second launch only brings the running copy's settings up.
+
+// No console window in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod clipboard;
+mod hotkeys;
+mod i18n;
+mod paths;
+mod screenshot;
+mod settings;
+mod tray;
+mod win;
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::hotkeys::Hotkeys;
+use crate::settings::{Settings, Store};
+
+/// The settings window.
+const SETTINGS: &str = "settings";
+/// To the settings window: the settings changed elsewhere (the overlay's colour, the tray).
+const EVENT_SETTINGS: &str = "luxshot://settings";
+
+fn main() {
+    let quiet = std::env::args().any(|a| a == "--autostart" || a == "--tray");
+    let Some(instance) = win::single_instance() else {
+        // the running copy opens its settings
+        return;
+    };
+    let store = Store::load(paths::settings_file());
+    i18n::set(i18n::Lang::resolve(&store.get().lang));
+    let first_run = store.first_run;
+
+    let app = tauri::Builder::default()
+        .plugin(log_plugin())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(store)
+        .manage(Hotkeys::default())
+        .invoke_handler(tauri::generate_handler![
+            settings_get,
+            settings_set,
+            settings_pick_folder,
+            settings_open_folder,
+            settings_keys_pause,
+            settings_take,
+            settings_quit,
+            ocr_languages,
+            shot_state,
+            shot_show,
+            shot_cancel,
+            shot_finish,
+            shot_color,
+            clipboard_write_text,
+            pin_info,
+            pin_close,
+            pin_action,
+        ])
+        // the frozen frame and the pins' pictures, never through the IPC as base64
+        .register_uri_scheme_protocol(screenshot::SCHEME, |_ctx, request| screenshot::serve(request.uri().path()))
+        .on_window_event(|window, event| {
+            // the settings closed while recording a key: the keys must not stay off
+            if window.label() == SETTINGS && matches!(event, tauri::WindowEvent::Destroyed) {
+                let app = window.app_handle();
+                let hotkeys = app.state::<Hotkeys>();
+                if hotkeys.is_paused() {
+                    hotkeys.pause(app, false, &app.state::<Store>().get().keys);
+                }
+            }
+        })
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            log::info!("LuxShot {} starting", handle.package_info().version);
+            let store = handle.state::<Store>();
+            if let Some(note) = &store.note {
+                log::warn!("{note}");
+            }
+            if first_run {
+                // the file appears with the defaults, so it is there to look at
+                let _ = store.put(store.get());
+            }
+            let s = store.get();
+            tray::create(&handle)?;
+            handle.state::<Hotkeys>().apply(&handle, &s.keys);
+            // the Run key follows the setting (the exe may have moved since)
+            if s.autostart
+                && let Err(err) = win::set_autostart(true)
+            {
+                log::warn!("cannot refresh the autostart entry: {err}");
+            }
+            let poked = handle.clone();
+            instance.listen(move || {
+                let app = poked.clone();
+                let _ = poked.run_on_main_thread(move || open_settings(&app));
+            });
+            if !quiet {
+                open_settings(&handle);
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building LuxShot");
+
+    app.run(|_app, event| {
+        // closing the last window keeps LuxShot in the tray; only «Quit» ends it (an explicit exit code)
+        if let RunEvent::ExitRequested { code: None, api, .. } = event {
+            api.prevent_exit();
+        }
+    });
+}
+
+/// `%APPDATA%\LuxShot\logs\luxshot.log`, 3 × 1 MB.
+fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri_plugin_log::{Builder, RotationStrategy, Target, TargetKind, TimezoneStrategy};
+    Builder::new()
+        .clear_targets()
+        .targets([Target::new(TargetKind::Stdout), Target::new(TargetKind::Folder { path: paths::logs_dir(), file_name: Some("luxshot".into()) })])
+        .level(log::LevelFilter::Info)
+        .max_file_size(1_000_000)
+        .rotation_strategy(RotationStrategy::KeepSome(3))
+        .timezone_strategy(TimezoneStrategy::UseLocal)
+        .build()
+}
+
+/// Shows the settings window, making it the first time (it shows itself once drawn).
+pub fn open_settings(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(SETTINGS) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let built = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
+        .title("LuxShot")
+        .inner_size(1040.0, 660.0)
+        .resizable(false)
+        .maximizable(false)
+        .decorations(false)
+        .shadow(true)
+        .center()
+        .visible(false)
+        .build();
+    match built {
+        Ok(w) => square_corners(&w),
+        Err(err) => log::warn!("cannot open the settings: {err}"),
+    }
+}
+
+/// Windows 11 rounds every window; LuxShot's settings stay square, as the Lux hub.
+fn square_corners(w: &WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = w.hwnd() {
+        use windows::Win32::Graphics::Dwm::{DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute};
+        let pref = DWMWCP_DONOTROUND;
+        // SAFETY: our own live window; the value is a 4-byte enum as the attribute expects.
+        let _ = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&pref as *const DWM_WINDOW_CORNER_PREFERENCE).cast(), size_of_val(&pref) as u32) };
+    }
+    #[cfg(not(windows))]
+    let _ = w;
+}
+
+// ---------------------------------------------------------------- the settings window
+
+/// What the settings window shows.
+#[derive(Serialize)]
+struct SettingsView {
+    settings: Settings,
+    /// The interface language now (`ru` | `en`), `auto` resolved.
+    lang: &'static str,
+    version: String,
+    /// The folder «Save» writes to, the way Explorer would name it, and in full.
+    dir_label: String,
+    dir_path: String,
+    /// «Скриншот 2026-11-28 14.32.05.png»: how a saved file is named.
+    file_example: String,
+    /// role → registered; false = taken by another program.
+    keys_ok: BTreeMap<String, bool>,
+}
+
+fn view(app: &AppHandle) -> SettingsView {
+    let settings = app.state::<Store>().get();
+    let dir = screenshot::save_dir(&settings.dir);
+    SettingsView {
+        lang: i18n::current().code(),
+        version: app.package_info().version.to_string(),
+        dir_label: win::human_path(&dir, &win::known_folders()),
+        dir_path: dir.to_string_lossy().into_owned(),
+        file_example: format!("{}.{}", screenshot::file_stem(), settings.format),
+        keys_ok: app.state::<Hotkeys>().status(),
+        settings,
+    }
+}
+
+/// Saves the new settings and applies what changed: the keys, the Run key, the language.
+fn apply(app: &AppHandle, new: Settings) -> Result<(), String> {
+    let store = app.state::<Store>();
+    let old = store.get();
+    if new.autostart != old.autostart {
+        win::set_autostart(new.autostart)?;
+    }
+    store.put(new.clone())?;
+    if new.keys != old.keys {
+        app.state::<Hotkeys>().apply(app, &new.keys);
+    }
+    if new.lang != old.lang {
+        i18n::set(i18n::Lang::resolve(&new.lang));
+        tray::relabel(app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn settings_get(app: AppHandle) -> SettingsView {
+    view(&app)
+}
+
+/// `patch`: the fields to change, e.g. `{"after": "copy"}` or `{"keys": {"ocr": ""}}`.
+#[tauri::command]
+fn settings_set(app: AppHandle, patch: Value) -> Result<SettingsView, String> {
+    let new = settings::merge(&app.state::<Store>().get(), &patch)?;
+    apply(&app, new)?;
+    Ok(view(&app))
+}
+
+/// «Change» the folder: Windows' folder dialog over the settings. `None` = cancelled.
+#[tauri::command]
+async fn settings_pick_folder(app: AppHandle, window: WebviewWindow) -> Result<Option<SettingsView>, String> {
+    #[cfg(windows)]
+    {
+        let start = screenshot::save_dir(&app.state::<Store>().get().dir);
+        let owner = window.hwnd().ok().map(|h| h.0 as isize);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let owner = owner.map(|h| windows::Win32::Foundation::HWND(h as *mut _));
+            let _ = tx.send(win::pick_folder(owner, &start));
+        })
+        .map_err(|e| e.to_string())?;
+        let picked = tauri::async_runtime::spawn_blocking(move || rx.recv()).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())??;
+        let Some(dir) = picked else { return Ok(None) };
+        // the default folder is kept as «not set», so it follows Windows' «Pictures» if that moves
+        let dir = if std::path::Path::new(&dir) == screenshot::default_dir() { String::new() } else { dir };
+        let new = settings::merge(&app.state::<Store>().get(), &serde_json::json!({ "dir": dir }))?;
+        apply(&app, new)?;
+        Ok(Some(view(&app)))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, window);
+        Err("Windows only".into())
+    }
+}
+
+#[tauri::command]
+fn settings_open_folder(app: AppHandle) -> Result<(), String> {
+    win::open_folder(&screenshot::save_dir(&app.state::<Store>().get().dir))
+}
+
+/// The window is recording a new combination: our keys are off until it is done.
+#[tauri::command]
+fn settings_keys_pause(app: AppHandle, paused: bool) -> BTreeMap<String, bool> {
+    let keys = app.state::<Store>().get().keys;
+    app.state::<Hotkeys>().pause(&app, paused, &keys);
+    app.state::<Hotkeys>().status()
+}
+
+/// «Take»: the settings hide (they must not be in the picture), then the screen is frozen.
+#[tauri::command]
+fn settings_take(app: AppHandle, mode: String) {
+    if let Some(w) = app.get_webview_window(SETTINGS) {
+        let _ = w.hide();
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(250));
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || screenshot::start(&handle, &mode, true));
+    });
+}
+
+#[tauri::command]
+fn settings_quit(app: AppHandle) {
+    log::info!("quit from the settings");
+    app.exit(0);
+}
+
+#[tauri::command]
+async fn ocr_languages() -> Vec<screenshot::OcrLang> {
+    tauri::async_runtime::spawn_blocking(screenshot::ocr_languages).await.unwrap_or_default()
+}
+
+// ---------------------------------------------------------------- the overlay
+
+#[tauri::command]
+fn shot_state() -> Option<screenshot::ShotInfo> {
+    screenshot::state()
+}
+
+#[tauri::command]
+fn shot_show(app: AppHandle) {
+    screenshot::show(&app);
+}
+
+/// Async: it may bring the settings window back, and a window must not be made from a sync command.
+#[tauri::command]
+async fn shot_cancel(app: AppHandle, done: Option<bool>) {
+    screenshot::abort(&app, done.unwrap_or(false));
+}
+
+/// `action`: `copy` | `save` | `saveas` | `pin` | `ocr`.
+#[tauri::command]
+async fn shot_finish(app: AppHandle, action: String, data: Option<String>, rect: [u32; 4]) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || screenshot::finish(&app, &action, data.as_deref(), rect)).await.map_err(|e| e.to_string())?
+}
+
+/// The last mark-up colour picked on the overlay is remembered.
+#[tauri::command]
+fn shot_color(app: AppHandle, color: String) -> Result<(), String> {
+    let new = settings::merge(&app.state::<Store>().get(), &serde_json::json!({ "color": color }))?;
+    apply(&app, new)?;
+    let _ = app.emit_to(SETTINGS, EVENT_SETTINGS, ());
+    Ok(())
+}
+
+#[tauri::command]
+fn clipboard_write_text(text: String) -> Result<(), String> {
+    clipboard::write_text(&text)
+}
+
+// ---------------------------------------------------------------- the pins
+
+#[derive(Serialize)]
+struct PinInfo {
+    format: String,
+    lang: &'static str,
+}
+
+#[tauri::command]
+fn pin_info(app: AppHandle) -> PinInfo {
+    PinInfo { format: app.state::<Store>().get().format, lang: i18n::current().code() }
+}
+
+#[tauri::command]
+fn pin_close(window: WebviewWindow) {
+    screenshot::pin_close(window.app_handle(), window.label());
+}
+
+/// `action`: `copy` | `save`; `data` is the picture in the chosen format for `save`.
+#[tauri::command]
+async fn pin_action(window: WebviewWindow, action: String, data: Option<String>) -> Result<String, String> {
+    let app = window.app_handle().clone();
+    let label = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || screenshot::pin_action(&app, &label, &action, data.as_deref())).await.map_err(|e| e.to_string())?
+}

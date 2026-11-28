@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shot-color"
+description = "Enables the shot_color command without any pre-configured scope."
+commands.allow = ["shot_color"]
+
+[[permission]]
+identifier = "deny-shot-color"
+description = "Denies the shot_color command without any pre-configured scope."
+commands.deny = ["shot_color"]
