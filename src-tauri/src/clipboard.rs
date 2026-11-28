@@ -17,6 +17,23 @@ pub fn write_text(text: &str) -> Result<(), String> {
     }
 }
 
+/// Puts a table on the clipboard: tab-separated text (Excel, Notepad) and an HTML table (Word, Google
+/// Sheets, mail), both at once.
+pub fn write_table(tsv: &str, html: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let wide: Vec<u8> = tsv.encode_utf16().chain(std::iter::once(0)).flat_map(u16::to_le_bytes).collect();
+        let mut cf = crate::table::cf_html(html);
+        cf.push(0);
+        win::put(&[(win::CF_UNICODETEXT, wide), (win::html_format(), cf)])
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (tsv, html);
+        Err("Windows only".into())
+    }
+}
+
 /// Puts a PNG (bytes of a whole file) on the clipboard.
 pub fn write_png(png: &[u8]) -> Result<(), String> {
     let (w, h, rgba) = decode_png(png).ok_or_else(|| t("Картинка не читается", "The picture cannot be read").to_owned())?;
@@ -78,6 +95,11 @@ mod win {
 
     pub const CF_DIB: u32 = windows::Win32::System::Ole::CF_DIB.0 as u32;
     pub const CF_UNICODETEXT: u32 = windows::Win32::System::Ole::CF_UNICODETEXT.0 as u32;
+
+    pub fn html_format() -> u32 {
+        // SAFETY: registering a named format is idempotent and thread-safe.
+        unsafe { RegisterClipboardFormatW(w!("HTML Format")) }
+    }
 
     pub fn png_format() -> u32 {
         // SAFETY: registering a named format is idempotent and thread-safe.

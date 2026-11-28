@@ -9,15 +9,18 @@ requests.
 
 ## What it does
 
-- **Area, window or the whole monitor.** Drag for an area, click a highlighted window to take it whole,
-  press `F` for the full monitor. A magnifier shows the pixel under the cursor, its colour and position;
+- **Area, window or the whole monitor, on every monitor.** The key freezes all your monitors at once.
+  Drag for an area (it may cross from one monitor to the next), click a highlighted window to take it
+  whole, press `F` for the monitor under the cursor or `Shift+F` for all of them in one picture. A magnifier shows the pixel under the cursor, its colour and position;
   `C` copies that colour as HEX.
 - **Mark-up.** Arrow, frame, highlighter, text, pixelation (hides text better than blur) and numbered
   steps, in six colours. Marks can be moved and deleted, `Ctrl+Z` / `Ctrl+Y` undo and redo.
 - **Copy, save, pin.** The clipboard gets a PNG that keeps every pixel. Files are saved as PNG, JPEG or
   WebP without a dialog (`Ctrl+Shift+S` asks where). A pinned picture floats over all windows: drag it,
   scroll to zoom, double-click for 100 %.
-- **Text from the screen.** Windows' own offline OCR reads the selected area and copies the text.
+- **Text and tables from the screen.** Windows' own offline OCR reads the selected area and copies the
+  text. When the words stand in columns, it is copied as a table: pasted into Excel, Google Sheets or
+  Word it lands cell by cell («As text» in the toast gives plain lines instead).
 - **The overlay and pinned pictures never get into a capture**, and «Take» in the settings hides the
   settings window first.
 - **Tray and global keys.** LuxShot lives in the tray. Every capture mode can have its own key.
@@ -47,7 +50,8 @@ Windows 11, and installed on almost every Windows 10 with Edge).
 | anywhere | `Ctrl+Alt+T` | read the text of an area into the clipboard |
 | anywhere | not set | capture a window, the full screen: set them in the settings |
 | choosing | drag / click | an area / the window under the cursor |
-| choosing | `F` / `C` / `Esc` | full monitor / copy the pixel's colour / cancel |
+| choosing | `F` / `Shift+F` | the monitor under the cursor / all monitors |
+| choosing | `C` / `Esc` | copy the pixel's colour / cancel |
 | marking up | `1` … `6` | arrow, frame, marker, text, blur, numbered step |
 | marking up | `Enter`, `Ctrl+C` | copy and close |
 | marking up | `Ctrl+S`, `Ctrl+Shift+S` | save, save as |
@@ -82,15 +86,16 @@ Add-WindowsCapability -Online -Name "Language.OCR~~~ru-RU~0.0.1.0"
 ## Build from source
 
 You need [Rust](https://rustup.rs) 1.90 or later with the MSVC toolchain (Visual Studio Build Tools,
-«Desktop development with C++») and [Node.js](https://nodejs.org) 20 or later.
+«Desktop development with C++») and [Bun](https://bun.sh) 1.2 or later. The pages are React with
+Tailwind CSS, built by Vite; the shell is Tauri 2 in Rust.
 
 ```powershell
-npm ci
-npm run tauri dev
+bun install
+bun run tauri dev
 ```
 
-`npm run tauri dev` starts LuxShot with the pages served live. The pages alone run in a browser too:
-`npm run dev`, then open `http://127.0.0.1:1430/settings.html` or `/shot.html` (a drawn demo desktop,
+`bun run tauri dev` starts LuxShot with the pages served live. The pages alone run in a browser too:
+`bun run dev`, then open `http://127.0.0.1:1430/settings.html` or `/shot.html` (a drawn demo desktop,
 nothing is captured).
 
 The release exe:
@@ -106,19 +111,20 @@ the NSIS tools on first use).
 Checks:
 
 ```powershell
-npm test
-npm run coverage
-npm run typecheck
+bun test
+bun test --coverage
+bun run typecheck
 cd src-tauri
 cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-`npm test` checks the pages' logic without a browser: the words in both languages, key recording, the
-panels' layout around the area, the keycaps, icons and colours (`npm run coverage` shows it covers
-those modules fully). `cargo test` drives the shell on tauri's mock runtime, with no window and no
-screen capture: saving in each format, refusals, text recognition on a blank area, the frame protocol,
-pins, the settings file and the global keys (on Ctrl+Alt+Shift+F24, so nothing of yours is taken).
+`bun test` checks the pages' logic without a browser: the words in both languages, key recording, the
+panels' layout around the area, the keycaps, icons and colours (React components rendered to markup;
+`bun test --coverage` shows it covers those modules fully). `cargo test` drives the shell on tauri's mock runtime, with no window and no
+screen capture: saving in each format, refusals, text recognition on a blank area, tables from word
+boxes and the clipboard's HTML, how monitors are grouped, the frame protocol, pins, the settings file
+and the global keys (on Ctrl+Alt+Shift+F24, so nothing of yours is taken).
 What needs a real screen (freezing the monitor, the clipboard, the dialogs) is checked by hand.
 
 ## How it is put together
@@ -126,17 +132,20 @@ What needs a real screen (freezing the monitor, the clipboard, the dialogs) is c
 | Path | What |
 |---|---|
 | `src-tauri/src/main.rs` | the app: tray, settings window, commands |
-| `src-tauri/src/screenshot.rs` | freezing the monitor, the overlay window, saving, pins, OCR |
+| `src-tauri/src/screenshot.rs` | freezing the monitors, the overlay windows, saving, pins, OCR |
+| `src-tauri/src/table.rs` | tables in recognised text: rows, columns, TSV and HTML |
 | `src-tauri/src/settings.rs`, `hotkeys.rs` | the settings file and the global keys |
 | `src-tauri/src/clipboard.rs`, `win.rs` | the clipboard, dialogs, autostart, one running copy |
-| `src/shot/` | the overlay: selection, magnifier, mark-up, toasts |
+| `src/shot/` | the overlay: `engine.ts` draws the frame and the mark-up on a canvas (no React, so it never lags), `Overlay.tsx` is the panels and toasts |
 | `src/pin/` | a pinned picture |
 | `src/settings/` | the settings window |
-| `src/common/` | words in both languages, key recording, icons, colours and fonts |
+| `src/common/` | words in both languages, key recording, the Tailwind theme, icons, keys, colours, the panels' layout |
 | `scripts/` | the release build, the icon drawing |
 
-The frozen frame goes from Rust to the overlay as a plain BMP over LuxShot's own `luxshot://` protocol,
-never as base64 through IPC, so even a 4K monitor appears at once.
+The frozen frames go from Rust to the overlays as plain BMPs over LuxShot's own `luxshot://` protocol,
+never as base64 through IPC, so even a 4K monitor appears at once. Monitors with the same scale share one
+overlay over their common rectangle (an area can cross between them); a monitor with another scale gets
+an overlay of its own, so nothing is drawn at the wrong scale.
 
 ## Credits
 

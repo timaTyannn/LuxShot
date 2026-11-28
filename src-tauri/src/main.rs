@@ -14,6 +14,7 @@ mod i18n;
 mod paths;
 mod screenshot;
 mod settings;
+mod table;
 mod tray;
 mod win;
 
@@ -300,13 +301,13 @@ async fn ocr_languages() -> Vec<screenshot::OcrLang> {
 // ---------------------------------------------------------------- the overlay
 
 #[tauri::command]
-fn shot_state() -> Option<screenshot::ShotInfo> {
-    screenshot::state()
+fn shot_state(window: WebviewWindow) -> Option<screenshot::ShotInfo> {
+    screenshot::group_of(window.label()).and_then(screenshot::state)
 }
 
 #[tauri::command]
-fn shot_show(app: AppHandle) {
-    screenshot::show(&app);
+fn shot_show(window: WebviewWindow) {
+    screenshot::show(window.app_handle(), window.label());
 }
 
 /// Async: it may bring the settings window back, and a window must not be made from a sync command.
@@ -315,10 +316,12 @@ async fn shot_cancel(app: AppHandle, done: Option<bool>) {
     screenshot::abort(&app, done.unwrap_or(false));
 }
 
-/// `action`: `copy` | `save` | `saveas` | `pin` | `ocr`.
+/// `action`: `copy` | `save` | `saveas` | `pin` | `ocr`, on the calling overlay's frame.
 #[tauri::command]
-async fn shot_finish(app: AppHandle, action: String, data: Option<String>, rect: [u32; 4]) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || screenshot::finish(&app, &action, data.as_deref(), rect)).await.map_err(|e| e.to_string())?
+async fn shot_finish(window: WebviewWindow, action: String, data: Option<String>, rect: [u32; 4]) -> Result<String, String> {
+    let app = window.app_handle().clone();
+    let group = screenshot::group_of(window.label()).ok_or("not an overlay")?;
+    tauri::async_runtime::spawn_blocking(move || screenshot::finish(&app, group, &action, data.as_deref(), rect)).await.map_err(|e| e.to_string())?
 }
 
 /// The last mark-up colour picked on the overlay is remembered.

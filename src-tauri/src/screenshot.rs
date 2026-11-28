@@ -1,11 +1,15 @@
-//! The screenshot. At the key press the monitor under the cursor is frozen; a borderless overlay
-//! (`shot.html`, label [`LABEL`]) over it lets the person pick an area or a window and mark it up, and
-//! the result goes to the clipboard, a file, or a picture pinned over the other windows. Text is read
-//! offline with Windows.Media.Ocr.
+//! The screenshot. At the key press every monitor is frozen at once; borderless overlays (`shot.html`,
+//! labels `shot-0`, `shot-1`…) over them let the person pick an area or a window and mark it up, and the
+//! result goes to the clipboard, a file, or a picture pinned over the other windows. Text is read
+//! offline with Windows.Media.Ocr, and a table in it is copied as a table (see `table.rs`).
 //!
-//! The frozen frame never crosses the IPC as base64: the overlay loads it from this module's own
-//! `luxshot://` protocol (`http://luxshot.localhost/frame/<n>` in WebView2) as an uncompressed BMP.
-//! The behaviour follows Snow Shot (GPL-3); none of its code is here.
+//! Monitors with the same scale share one overlay over their common rectangle, so an area may cross
+//! from one to the next (Lightshot's way). Monitors with another scale get an overlay of their own: one
+//! window cannot be crisp at two scales.
+//!
+//! The frozen frames never cross the IPC as base64: an overlay loads its own from this module's
+//! `luxshot://` protocol (`http://luxshot.localhost/frame/<n>/<group>` in WebView2) as an uncompressed
+//! BMP. The behaviour follows Snow Shot (GPL-3); none of its code is here.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -18,19 +22,20 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime
 
 use crate::i18n::t;
 use crate::settings::Store;
+use crate::table;
 
-/// The overlay window.
-pub const LABEL: &str = "shot";
-/// To the overlay: a new frame is ready (`ShotInfo`).
+/// The overlays' labels: `shot-<group>`.
+pub const LABEL_PREFIX: &str = "shot-";
+/// To an overlay: a new frame is ready (`ShotInfo`).
 const EVENT_SHOT: &str = "luxshot://shot";
-/// The custom protocol the overlay and the pins load their pictures from.
+/// The custom protocol the overlays and the pins load their pictures from.
 pub const SCHEME: &str = "luxshot";
 /// Room around a pin's picture for its shadow (the window is transparent; CSS draws r10 and the shadow).
 const PIN_PAD: i32 = 16;
 /// The largest picture the overlay may hand over (a data URL of 8K × 8K is well under it).
 const MAX_BYTES: usize = 160 * 1024 * 1024;
 
-/// A window on the frozen monitor, in physical pixels from its top-left (topmost first).
+/// A rectangle in a frame's physical pixels: a window (topmost first) or a monitor.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct WinRect {
     pub x: i32,
@@ -39,17 +44,21 @@ pub struct WinRect {
     pub h: i32,
 }
 
-/// What the overlay needs: the frame's number (its URL), mode, size in physical pixels and the scale,
-/// and the settings it acts on.
+/// What an overlay needs: the frame's number and group (its URL), mode, size in physical pixels and the
+/// scale, its monitors and windows, where the cursor was, and the settings it acts on.
 #[derive(Clone, Debug, Serialize)]
 pub struct ShotInfo {
     pub n: u32,
+    pub group: u32,
     /// `area` | `window` | `screen` | `ocr`
     pub mode: String,
     pub w: u32,
     pub h: u32,
     pub scale: f64,
     pub windows: Vec<WinRect>,
+    pub monitors: Vec<WinRect>,
+    /// The cursor in this frame at the key press, when it was over one of its monitors.
+    pub cursor: Option<[i32; 2]>,
     /// `panel` | `copy` | `save`
     pub after: String,
     /// The mark-up colour (HEX).
@@ -62,7 +71,7 @@ pub struct ShotInfo {
 
 struct Frame {
     info: ShotInfo,
-    /// The monitor's top-left on the virtual desktop (physical).
+    /// The frame's top-left on the virtual desktop (physical).
     left: i32,
     top: i32,
     /// Top-down BGRA, alpha 255.
@@ -71,7 +80,8 @@ struct Frame {
     from_settings: bool,
 }
 
-static FRAME: Mutex<Option<Frame>> = Mutex::new(None);
+/// One frame per overlay, by group.
+static FRAMES: Mutex<Vec<Frame>> = Mutex::new(Vec::new());
 static PINS: Mutex<Option<HashMap<u32, Vec<u8>>>> = Mutex::new(None);
 static SEQ: AtomicU32 = AtomicU32::new(1);
 
@@ -85,75 +95,167 @@ pub fn mode_of(mode: &str) -> &'static str {
     }
 }
 
-/// Freezes the monitor under the cursor and shows the overlay over it.
-pub fn start<R: Runtime>(app: &AppHandle<R>, mode: &str, from_settings: bool) {
-    let mode = mode_of(mode);
-    if let Some(w) = app.get_webview_window(LABEL)
-        && w.is_visible().unwrap_or(false)
-    {
-        // a second press while choosing: start again on the monitor now under the cursor
-        let _ = w.hide();
-    }
-    let Some((left, top, w, h, scale)) = monitor_under_cursor(app) else {
-        log::warn!("screenshot: no monitor under the cursor");
-        return;
-    };
-    let bgra = match capture(left, top, w, h) {
-        Ok(b) => b,
-        Err(err) => {
-            log::warn!("screenshot: cannot capture the screen: {err}");
-            return;
-        }
-    };
-    let n = SEQ.fetch_add(1, Ordering::SeqCst);
-    let s = app.state::<Store>().get();
-    let info = ShotInfo {
-        n,
-        mode: mode.to_owned(),
-        w: w as u32,
-        h: h as u32,
-        scale,
-        windows: windows_on(left, top, w, h),
-        after: s.after,
-        color: s.color,
-        format: s.format,
-        lang: crate::i18n::current().code().to_owned(),
-    };
-    if let Ok(mut f) = FRAME.lock() {
-        *f = Some(Frame { info: info.clone(), left, top, bgra, from_settings });
-    }
-    let place = |win: &tauri::WebviewWindow<R>| {
-        let _ = win.set_position(PhysicalPosition::new(left, top));
-        let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));
-    };
-    if let Some(win) = app.get_webview_window(LABEL) {
-        place(&win);
-        if let Err(err) = win.emit_to(LABEL, EVENT_SHOT, &info) {
-            log::warn!("screenshot: cannot emit {EVENT_SHOT}: {err}");
-        }
-        return;
-    }
-    // the first time: the page asks `shot_state` once it has loaded
-    let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("shot.html".into()))
-        .title("LuxShot")
-        .decorations(false)
-        .resizable(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .shadow(false)
-        .visible(false)
-        .focused(true)
-        .build();
-    match built {
-        Ok(win) => {
-            exclude_from_capture(&win);
-            place(&win);
-        }
-        Err(err) => log::warn!("screenshot: cannot open the overlay: {err}"),
+/// An overlay's group from its window label.
+pub fn group_of(label: &str) -> Option<usize> {
+    label.strip_prefix(LABEL_PREFIX)?.parse().ok()
+}
+
+// ---------------------------------------------------------------- monitors
+
+/// A monitor on the virtual desktop, physical px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mon {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub scale: f64,
+}
+
+/// Monitors that share one overlay: their bounding rectangle on the virtual desktop and each monitor
+/// inside it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    pub left: i32,
+    pub top: i32,
+    pub w: i32,
+    pub h: i32,
+    pub scale: f64,
+    pub monitors: Vec<WinRect>,
+}
+
+impl Group {
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        self.monitors.iter().any(|m| x >= self.left + m.x && x < self.left + m.x + m.w && y >= self.top + m.y && y < self.top + m.y + m.h)
     }
 }
 
-/// Our own windows stay out of screenshots (the overlay, the pins, the settings).
+/// Monitors grouped by scale, in the order Windows lists them.
+pub fn group_monitors(mons: &[Mon]) -> Vec<Group> {
+    let mut scales: Vec<f64> = Vec::new();
+    for m in mons {
+        if !scales.iter().any(|s| (s - m.scale).abs() < 0.01) {
+            scales.push(m.scale);
+        }
+    }
+    scales
+        .into_iter()
+        .map(|scale| {
+            let ms: Vec<&Mon> = mons.iter().filter(|m| (m.scale - scale).abs() < 0.01).collect();
+            let left = ms.iter().map(|m| m.x).min().unwrap_or(0);
+            let top = ms.iter().map(|m| m.y).min().unwrap_or(0);
+            let right = ms.iter().map(|m| m.x + m.w).max().unwrap_or(0);
+            let bottom = ms.iter().map(|m| m.y + m.h).max().unwrap_or(0);
+            Group {
+                left,
+                top,
+                w: right - left,
+                h: bottom - top,
+                scale,
+                monitors: ms.iter().map(|m| WinRect { x: m.x - left, y: m.y - top, w: m.w, h: m.h }).collect(),
+            }
+        })
+        .collect()
+}
+
+fn monitors<R: Runtime>(app: &AppHandle<R>) -> Vec<Mon> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| Mon { x: m.position().x, y: m.position().y, w: m.size().width as i32, h: m.size().height as i32, scale: m.scale_factor() })
+        .filter(|m| m.w > 0 && m.h > 0)
+        .collect()
+}
+
+// ---------------------------------------------------------------- the capture
+
+/// Freezes every monitor at once and shows the overlays over them. The «Full screen» mode takes only
+/// the monitors that share the cursor's overlay.
+pub fn start<R: Runtime>(app: &AppHandle<R>, mode: &str, from_settings: bool) {
+    let mode = mode_of(mode);
+    // a second press while choosing: start again from scratch
+    hide_overlays(app);
+    let cursor = app.cursor_position().ok().map(|p| (p.x.round() as i32, p.y.round() as i32));
+    let mut groups = group_monitors(&monitors(app));
+    if groups.is_empty() {
+        log::warn!("screenshot: no monitors");
+        return;
+    }
+    if mode == "screen"
+        && let Some((x, y)) = cursor
+        && let Some(i) = groups.iter().position(|g| g.contains(x, y))
+    {
+        groups = vec![groups.swap_remove(i)];
+    }
+    let n = SEQ.fetch_add(1, Ordering::SeqCst);
+    let s = app.state::<Store>().get();
+    let lang = crate::i18n::current().code().to_owned();
+    // every frame first, then the windows: one moment for all monitors
+    let mut frames = Vec::new();
+    for (i, g) in groups.iter().enumerate() {
+        let bgra = match capture(g.left, g.top, g.w, g.h) {
+            Ok(b) => b,
+            Err(err) => {
+                log::warn!("screenshot: cannot capture monitors {i}: {err}");
+                continue;
+            }
+        };
+        let info = ShotInfo {
+            n,
+            group: frames.len() as u32,
+            mode: mode.to_owned(),
+            w: g.w as u32,
+            h: g.h as u32,
+            scale: g.scale,
+            windows: windows_on(g.left, g.top, g.w, g.h),
+            monitors: g.monitors.clone(),
+            cursor: cursor.filter(|&(x, y)| g.contains(x, y)).map(|(x, y)| [x - g.left, y - g.top]),
+            after: s.after.clone(),
+            color: s.color.clone(),
+            format: s.format.clone(),
+            lang: lang.clone(),
+        };
+        frames.push(Frame { info, left: g.left, top: g.top, bgra, from_settings });
+    }
+    let places: Vec<(ShotInfo, i32, i32)> = frames.iter().map(|f| (f.info.clone(), f.left, f.top)).collect();
+    if let Ok(mut all) = FRAMES.lock() {
+        *all = frames;
+    }
+    for (info, left, top) in places {
+        let label = format!("{LABEL_PREFIX}{}", info.group);
+        let place = |win: &tauri::WebviewWindow<R>| {
+            let _ = win.set_position(PhysicalPosition::new(left, top));
+            let _ = win.set_size(PhysicalSize::new(info.w, info.h));
+        };
+        if let Some(win) = app.get_webview_window(&label) {
+            place(&win);
+            if let Err(err) = win.emit_to(&label, EVENT_SHOT, &info) {
+                log::warn!("screenshot: cannot emit {EVENT_SHOT}: {err}");
+            }
+            continue;
+        }
+        // the first time: the page asks `shot_state` once it has loaded
+        let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("shot.html".into()))
+            .title("LuxShot")
+            .decorations(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .shadow(false)
+            .visible(false)
+            .focused(info.cursor.is_some())
+            .build();
+        match built {
+            Ok(win) => {
+                exclude_from_capture(&win);
+                place(&win);
+            }
+            Err(err) => log::warn!("screenshot: cannot open the overlay {label}: {err}"),
+        }
+    }
+}
+
+/// Our own windows stay out of screenshots (the overlays, the pins).
 pub fn exclude_from_capture<R: Runtime>(win: &tauri::WebviewWindow<R>) {
     #[cfg(windows)]
     if let Ok(hwnd) = win.hwnd() {
@@ -167,55 +269,71 @@ pub fn exclude_from_capture<R: Runtime>(win: &tauri::WebviewWindow<R>) {
     let _ = win;
 }
 
-/// The frame the overlay should show (its first load).
-pub fn state() -> Option<ShotInfo> {
-    FRAME.lock().ok().and_then(|f| f.as_ref().map(|f| f.info.clone()))
+/// The frame an overlay should show (its first load).
+pub fn state(group: usize) -> Option<ShotInfo> {
+    FRAMES.lock().ok().and_then(|f| f.get(group).map(|f| f.info.clone()))
 }
 
-/// The overlay has drawn the frame: now it may cover the screen (no flash of an empty window).
-pub fn show<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.show();
+/// An overlay has drawn its frame: now it may cover its monitors (no flash of an empty window). The
+/// one under the cursor takes the keyboard.
+pub fn show<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    let Some(w) = app.get_webview_window(label) else { return };
+    let _ = w.show();
+    let has_cursor = group_of(label).and_then(state).is_some_and(|s| s.cursor.is_some());
+    let only = FRAMES.lock().map(|f| f.len() == 1).unwrap_or(true);
+    if has_cursor || only {
         let _ = w.set_focus();
+    }
+}
+
+fn hide_overlays<R: Runtime>(app: &AppHandle<R>) {
+    for (label, w) in app.webview_windows() {
+        if label.starts_with(LABEL_PREFIX) {
+            let _ = w.hide();
+        }
     }
 }
 
 /// Left without a result (Esc, right click with nothing chosen): a shot asked from the settings window
 /// brings it back. `done` (a pixel's colour copied) counts as a result.
 pub fn abort<R: Runtime>(app: &AppHandle<R>, done: bool) {
-    let from_settings = FRAME.lock().ok().and_then(|f| f.as_ref().map(|f| f.from_settings)).unwrap_or(false);
+    let from_settings = FRAMES.lock().ok().is_some_and(|f| f.iter().any(|f| f.from_settings));
     cancel(app);
     if from_settings && !done {
         crate::open_settings(app);
     }
 }
 
-/// Done: the overlay hides (kept for the next press) and the frame is let go.
+/// Done: every overlay hides (kept for the next press) and the frames are let go.
 pub fn cancel<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.hide();
-    }
-    if let Ok(mut f) = FRAME.lock() {
-        *f = None;
+    hide_overlays(app);
+    if let Ok(mut f) = FRAMES.lock() {
+        f.clear();
     }
 }
 
-/// The person's choice on the overlay. `data` is the marked-up area as a data URL (a PNG for `copy`
-/// and `pin`, the chosen format for `save` and `saveas`); `rect` is the area in the frame's physical
-/// pixels (OCR reads the frame itself there). Returns the saved path, or for `ocr` a JSON
-/// `{text, lines, lang}`. The error `no-text` means OCR found nothing.
-pub fn finish<R: Runtime>(app: &AppHandle<R>, action: &str, data: Option<&str>, rect: [u32; 4]) -> Result<String, String> {
+/// The person's choice on overlay `group`. `data` is the marked-up area as a data URL (a PNG for
+/// `copy` and `pin`, the chosen format for `save` and `saveas`); `rect` is the area in the frame's
+/// physical pixels (OCR reads the frame itself there). Returns the saved path, or for `ocr` a JSON
+/// `{text, lines, lang, table}`. The error `no-text` means OCR found nothing.
+pub fn finish<R: Runtime>(app: &AppHandle<R>, group: usize, action: &str, data: Option<&str>, rect: [u32; 4]) -> Result<String, String> {
     let settings = app.state::<Store>().get();
     if action == "ocr" {
-        // the overlay stays open: a toast with «Show»
-        let (w, h, bgra) = crop(rect)?;
-        let (text, lang) = ocr(w, h, &bgra, &settings.ocr_lang)?;
+        // the overlay stays open: a toast with «Show» or «As text»
+        let (w, h, bgra) = crop(group, rect)?;
+        let read = ocr(w, h, &bgra, &settings.ocr_lang)?;
+        let text = read.lines.join("\n");
         if text.trim().is_empty() {
             return Err("no-text".into());
         }
-        crate::clipboard::write_text(&text)?;
-        let lines = text.lines().filter(|l| !l.trim().is_empty()).count();
-        return Ok(serde_json::json!({"text": text, "lines": lines, "lang": lang}).to_string());
+        let found = table::detect(&read.words);
+        match &found {
+            Some(tab) => crate::clipboard::write_table(&table::tsv(tab), &table::html(tab))?,
+            None => crate::clipboard::write_text(&text)?,
+        }
+        let lines = read.lines.iter().filter(|l| !l.trim().is_empty()).count();
+        let shape = found.as_ref().map(|t| serde_json::json!({"rows": t.rows.len(), "cols": t.cols}));
+        return Ok(serde_json::json!({"text": text, "lines": lines, "lang": read.lang, "table": shape}).to_string());
     }
     let data = data.ok_or_else(|| t("Нет картинки", "No picture").to_owned())?;
     let (ext, bytes) = decode_data_url(data)?;
@@ -229,14 +347,17 @@ pub fn finish<R: Runtime>(app: &AppHandle<R>, action: &str, data: Option<&str>, 
         }
         "save" => write_file(&save_dir(&settings.dir), &bytes, ext)?.to_string_lossy().into_owned(),
         "saveas" => {
-            // the dialog would open under the topmost overlay: hide it meanwhile, back if cancelled
-            if let Some(w) = app.get_webview_window(LABEL) {
-                let _ = w.hide();
-            }
+            // the dialog would open under the topmost overlays: hide them meanwhile, back if cancelled
+            hide_overlays(app);
             let out = save_as(app, &save_dir(&settings.dir), bytes, ext);
             match &out {
                 Ok(path) if !path.is_empty() => cancel(app),
-                _ => show(app),
+                _ => {
+                    let count = FRAMES.lock().map(|f| f.len()).unwrap_or(0);
+                    for g in 0..count {
+                        show(app, &format!("{LABEL_PREFIX}{g}"));
+                    }
+                }
             }
             return out;
         }
@@ -244,7 +365,7 @@ pub fn finish<R: Runtime>(app: &AppHandle<R>, action: &str, data: Option<&str>, 
             if ext != "png" {
                 return Err(t("Не PNG", "Not a PNG").into());
             }
-            let (left, top, scale) = FRAME.lock().ok().and_then(|f| f.as_ref().map(|f| (f.left, f.top, f.info.scale))).unwrap_or((0, 0, 1.0));
+            let (left, top, scale) = FRAMES.lock().ok().and_then(|f| f.get(group).map(|f| (f.left, f.top, f.info.scale))).unwrap_or((0, 0, 1.0));
             let (w, h) = png_size(&bytes).ok_or_else(|| t("Картинка не читается", "The picture cannot be read").to_owned())?;
             // the picture stays where the area was; the window's room for the shadow goes around it
             let pad = (f64::from(PIN_PAD) * scale).round() as i32;
@@ -253,7 +374,7 @@ pub fn finish<R: Runtime>(app: &AppHandle<R>, action: &str, data: Option<&str>, 
         }
         _ => return Err(t("Неизвестное действие", "Unknown action").into()),
     };
-    // the overlay closes only once it worked; an error leaves it open with a toast
+    // the overlays close only once it worked; an error leaves them open with a toast
     cancel(app);
     Ok(out)
 }
@@ -325,7 +446,7 @@ pub fn pin_action<R: Runtime>(app: &AppHandle<R>, label: &str, action: &str, dat
 
 // ---------------------------------------------------------------- the protocol
 
-/// `luxshot://frame/<n>` (the frozen monitor, BMP) and `luxshot://pin/<id>` (PNG). CORS open, so the
+/// `luxshot://frame/<n>/<group>` (a frozen frame, BMP) and `luxshot://pin/<id>` (PNG). CORS open, so the
 /// overlay's canvas stays readable (toDataURL) with the picture drawn in it.
 pub fn serve(path: &str) -> tauri::http::Response<Vec<u8>> {
     let respond = |status: u16, mime: &str, body: Vec<u8>| {
@@ -339,10 +460,11 @@ pub fn serve(path: &str) -> tauri::http::Response<Vec<u8>> {
     };
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match parts.as_slice() {
-        ["frame", n] => {
+        ["frame", n, group] => {
             let n: u32 = n.parse().unwrap_or(0);
-            let guard = FRAME.lock();
-            match guard.as_ref().ok().and_then(|f| f.as_ref()).filter(|f| f.info.n == n) {
+            let group: usize = group.parse().unwrap_or(usize::MAX);
+            let guard = FRAMES.lock();
+            match guard.as_ref().ok().and_then(|f| f.get(group)).filter(|f| f.info.n == n) {
                 Some(f) => respond(200, "image/bmp", bmp(f.info.w, f.info.h, &f.bgra)),
                 None => respond(404, "text/plain", b"no frame".to_vec()),
             }
@@ -478,10 +600,10 @@ pub fn png_size(b: &[u8]) -> Option<(u32, u32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
-/// The frame's pixels inside `rect` (clamped to it).
-fn crop(rect: [u32; 4]) -> Result<(u32, u32, Vec<u8>), String> {
-    let guard = FRAME.lock().map_err(|_| t("Снимок недоступен", "The capture is not available"))?;
-    let f = guard.as_ref().ok_or_else(|| t("Снимка уже нет", "The capture is gone").to_owned())?;
+/// Frame `group`'s pixels inside `rect` (clamped to it).
+fn crop(group: usize, rect: [u32; 4]) -> Result<(u32, u32, Vec<u8>), String> {
+    let guard = FRAMES.lock().map_err(|_| t("Снимок недоступен", "The capture is not available"))?;
+    let f = guard.get(group).ok_or_else(|| t("Снимка уже нет", "The capture is gone").to_owned())?;
     crop_bgra(f.info.w, f.info.h, &f.bgra, rect).ok_or_else(|| t("Пустая область", "The area is empty").into())
 }
 
@@ -502,14 +624,6 @@ pub fn crop_bgra(fw: u32, fh: u32, bgra: &[u8], [x, y, w, h]: [u32; 4]) -> Optio
 }
 
 // ---------------------------------------------------------------- Windows
-
-fn monitor_under_cursor<R: Runtime>(app: &AppHandle<R>) -> Option<(i32, i32, i32, i32, f64)> {
-    let pos = app.cursor_position().ok()?;
-    let m = app.monitor_from_point(pos.x, pos.y).ok().flatten().or_else(|| app.primary_monitor().ok().flatten())?;
-    let p = m.position();
-    let s = m.size();
-    Some((p.x, p.y, s.width as i32, s.height as i32, m.scale_factor()))
-}
 
 #[cfg(windows)]
 fn capture(left: i32, top: i32, w: i32, h: i32) -> Result<Vec<u8>, String> {
@@ -686,14 +800,22 @@ pub fn ocr_languages() -> Vec<OcrLang> {
     Vec::new()
 }
 
+/// What OCR read: its lines, every word with its box (for tables), the language's own name.
+#[derive(Debug, Default)]
+pub struct Read {
+    pub lines: Vec<String>,
+    pub words: Vec<table::Word>,
+    pub lang: String,
+}
+
 /// Windows.Media.Ocr (offline) in `lang` (a tag), else the Windows profile's languages. On its own MTA
-/// thread: the command threads are not COM-ready. Returns the text and the language's own name.
+/// thread: the command threads are not COM-ready.
 #[cfg(windows)]
-pub fn ocr(w: u32, h: u32, bgra: &[u8], lang: &str) -> Result<(String, String), String> {
+pub fn ocr(w: u32, h: u32, bgra: &[u8], lang: &str) -> Result<Read, String> {
     keep_mta();
     let bgra = bgra.to_vec();
     let lang = lang.to_owned();
-    std::thread::spawn(move || -> Result<(String, String), String> {
+    std::thread::spawn(move || -> Result<Read, String> {
         use windows::Globalization::Language;
         use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap};
         use windows::Media::Ocr::OcrEngine;
@@ -718,22 +840,26 @@ pub fn ocr(w: u32, h: u32, bgra: &[u8], lang: &str) -> Result<(String, String), 
         let bitmap = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&buffer, BitmapPixelFormat::Bgra8, w as i32, h as i32, BitmapAlphaMode::Premultiplied)
             .map_err(|e| e.to_string())?;
         let result = engine.RecognizeAsync(&bitmap).and_then(|op| op.join()).map_err(|e| e.to_string())?;
-        let lines = result.Lines().map_err(|e| e.to_string())?;
-        let mut text = Vec::new();
-        for line in lines {
-            if let Ok(t) = line.Text() {
-                text.push(t.to_string());
+        let mut read = Read::default();
+        for line in result.Lines().map_err(|e| e.to_string())? {
+            if let Ok(text) = line.Text() {
+                read.lines.push(text.to_string());
+            }
+            for word in line.Words().into_iter().flatten() {
+                if let (Ok(text), Ok(r)) = (word.Text(), word.BoundingRect()) {
+                    read.words.push(table::Word { text: text.to_string(), x: r.X, y: r.Y, w: r.Width, h: r.Height });
+                }
             }
         }
-        let name = engine.RecognizerLanguage().and_then(|l| l.NativeName()).map(|t| t.to_string()).unwrap_or_default();
-        Ok((text.join("\n"), name.to_lowercase()))
+        read.lang = engine.RecognizerLanguage().and_then(|l| l.NativeName()).map(|t| t.to_string()).unwrap_or_default().to_lowercase();
+        Ok(read)
     })
     .join()
     .map_err(|_| t("Распознавание текста упало", "Text recognition crashed").to_owned())?
 }
 
 #[cfg(not(windows))]
-pub fn ocr(_: u32, _: u32, _: &[u8], _: &str) -> Result<(String, String), String> {
+pub fn ocr(_: u32, _: u32, _: &[u8], _: &str) -> Result<Read, String> {
     Err("Windows only".into())
 }
 
@@ -745,17 +871,20 @@ mod tests {
     fn put_frame(n: u32, w: u32, h: u32, bgra: Vec<u8>) {
         let info = ShotInfo {
             n,
+            group: 0,
             mode: "area".into(),
             w,
             h,
             scale: 1.0,
             windows: vec![],
+            monitors: vec![WinRect { x: 0, y: 0, w: w as i32, h: h as i32 }],
+            cursor: None,
             after: "panel".into(),
             color: "#D9C26A".into(),
             format: "png".into(),
             lang: "en".into(),
         };
-        *FRAME.lock().unwrap() = Some(Frame { info, left: 0, top: 0, bgra, from_settings: false });
+        *FRAMES.lock().unwrap() = vec![Frame { info, left: 0, top: 0, bgra, from_settings: false }];
     }
 
     fn png_of(w: u32, h: u32) -> Vec<u8> {
@@ -776,13 +905,15 @@ mod tests {
     fn the_protocol_serves_the_frame_and_the_pins() {
         let _turn = testing::serial();
         put_frame(7, 2, 1, vec![1, 2, 3, 255, 4, 5, 6, 255]);
-        let r = serve("/frame/7");
+        let r = serve("/frame/7/0");
         assert_eq!(r.status(), 200);
         assert_eq!(r.headers()["Content-Type"], "image/bmp");
         assert_eq!(r.headers()["Access-Control-Allow-Origin"], "*", "the overlay's canvas must stay readable");
         assert_eq!(r.body(), &bmp(2, 1, &[1, 2, 3, 255, 4, 5, 6, 255]));
-        assert_eq!(serve("/frame/8").status(), 404, "an old frame number");
-        assert_eq!(serve("/frame/x").status(), 404);
+        assert_eq!(serve("/frame/8/0").status(), 404, "an old frame number");
+        assert_eq!(serve("/frame/7/1").status(), 404, "no such group");
+        assert_eq!(serve("/frame/7").status(), 404, "the group is needed");
+        assert_eq!(serve("/frame/x/0").status(), 404);
         assert_eq!(serve("/elsewhere").status(), 404);
         PINS.lock().unwrap().get_or_insert_with(HashMap::new).insert(4242, png_of(1, 1));
         let r = serve("/pin/4242");
@@ -790,8 +921,8 @@ mod tests {
         assert_eq!(r.headers()["Content-Type"], "image/png");
         PINS.lock().unwrap().as_mut().unwrap().remove(&4242);
         assert_eq!(serve("/pin/4242").status(), 404);
-        *FRAME.lock().unwrap() = None;
-        assert_eq!(serve("/frame/7").status(), 404, "no frame once the overlay is done");
+        FRAMES.lock().unwrap().clear();
+        assert_eq!(serve("/frame/7/0").status(), 404, "no frame once the overlay is done");
     }
 
     #[test]
@@ -804,12 +935,12 @@ mod tests {
         let webp = *b"RIFF\x04\0\0\0WEBPVP8 ";
         for (mime, ext, bytes) in [("image/png", "png", png_of(2, 2)), ("image/jpeg", "jpg", jpg.to_vec()), ("image/webp", "webp", webp.to_vec())] {
             put_frame(1, 4, 4, vec![255; 64]);
-            let path = finish(app.handle(), "save", Some(&url(mime, &bytes)), [0, 0, 2, 2]).unwrap();
+            let path = finish(app.handle(), 0, "save", Some(&url(mime, &bytes)), [0, 0, 2, 2]).unwrap();
             let path = PathBuf::from(path);
             assert_eq!(path.parent(), Some(shots.as_path()), "into the folder the settings name");
             assert_eq!(path.extension().unwrap(), ext);
             assert_eq!(std::fs::read(&path).unwrap(), bytes);
-            assert!(state().is_none(), "a result closes the overlay");
+            assert!(state(0).is_none(), "a result closes the overlay");
         }
         assert_eq!(std::fs::read_dir(&shots).unwrap().count(), 3, "three files, none overwritten");
         let _ = std::fs::remove_dir_all(&dir);
@@ -822,12 +953,12 @@ mod tests {
         let app = testing::app(&dir);
         put_frame(2, 4, 4, vec![255; 64]);
         let jpeg = url("image/jpeg", &[0xFF, 0xD8, 0xFF, 0xE0]);
-        assert!(finish(app.handle(), "copy", Some(&jpeg), [0, 0, 1, 1]).is_err(), "the clipboard takes a PNG only");
-        assert!(finish(app.handle(), "pin", Some(&jpeg), [0, 0, 1, 1]).is_err(), "a pin takes a PNG only");
-        assert!(finish(app.handle(), "fly", Some(&url("image/png", &png_of(1, 1))), [0, 0, 1, 1]).is_err());
-        assert!(finish(app.handle(), "save", None, [0, 0, 1, 1]).is_err(), "nothing to save");
-        assert!(finish(app.handle(), "save", Some("data:image/gif;base64,R0lG"), [0, 0, 1, 1]).is_err());
-        assert!(state().is_some(), "an error leaves the overlay open with a toast");
+        assert!(finish(app.handle(), 0, "copy", Some(&jpeg), [0, 0, 1, 1]).is_err(), "the clipboard takes a PNG only");
+        assert!(finish(app.handle(), 0, "pin", Some(&jpeg), [0, 0, 1, 1]).is_err(), "a pin takes a PNG only");
+        assert!(finish(app.handle(), 0, "fly", Some(&url("image/png", &png_of(1, 1))), [0, 0, 1, 1]).is_err());
+        assert!(finish(app.handle(), 0, "save", None, [0, 0, 1, 1]).is_err(), "nothing to save");
+        assert!(finish(app.handle(), 0, "save", Some("data:image/gif;base64,R0lG"), [0, 0, 1, 1]).is_err());
+        assert!(state(0).is_some(), "an error leaves the overlay open with a toast");
         cancel(app.handle());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -839,16 +970,16 @@ mod tests {
         let app = testing::app(&dir);
         // a white area: Windows OCR runs (offline) and finds nothing
         put_frame(3, 64, 32, vec![255; 64 * 32 * 4]);
-        match finish(app.handle(), "ocr", None, [0, 0, 64, 32]) {
+        match finish(app.handle(), 0, "ocr", None, [0, 0, 64, 32]) {
             Err(e) if e == "no-text" => {}
             // a Windows without any OCR language pack
             Err(e) if e.contains("OCR") => eprintln!("OCR unavailable here: {e}"),
             other => panic!("unexpected: {other:?}"),
         }
-        assert!(state().is_some(), "reading text keeps the overlay open");
-        assert!(finish(app.handle(), "ocr", None, [64, 0, 5, 5]).is_err(), "an area outside the frame");
+        assert!(state(0).is_some(), "reading text keeps the overlay open");
+        assert!(finish(app.handle(), 0, "ocr", None, [64, 0, 5, 5]).is_err(), "an area outside the frame");
         cancel(app.handle());
-        assert!(finish(app.handle(), "ocr", None, [0, 0, 5, 5]).is_err(), "no frame any more");
+        assert!(finish(app.handle(), 0, "ocr", None, [0, 0, 5, 5]).is_err(), "no frame any more");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -858,9 +989,9 @@ mod tests {
         let dir = testing::temp_dir("abort");
         let app = testing::app(&dir);
         put_frame(4, 1, 1, vec![0, 0, 0, 255]);
-        assert_eq!(state().map(|s| s.n), Some(4));
+        assert_eq!(state(0).map(|s| s.n), Some(4));
         abort(app.handle(), false);
-        assert!(state().is_none());
+        assert!(state(0).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -910,10 +1041,38 @@ mod tests {
         for _ in 0..3 {
             let _ = ocr_languages();
             match ocr(32, 16, &[255; 32 * 16 * 4], "") {
-                Ok((text, _)) => assert!(text.trim().is_empty(), "a white area has no text"),
+                Ok(read) => assert!(read.lines.join("").trim().is_empty() && read.words.is_empty(), "a white area has no text"),
                 Err(e) => assert!(e.contains("OCR"), "{e}"),
             }
         }
+    }
+
+    #[test]
+    fn monitors_with_one_scale_share_an_overlay() {
+        // the 2560 × 1440 above and to the left of a 1920 × 1080, both at 100 %
+        let mons = [Mon { x: -313, y: -1440, w: 2560, h: 1440, scale: 1.0 }, Mon { x: 0, y: 0, w: 1920, h: 1080, scale: 1.0 }];
+        let g = group_monitors(&mons);
+        assert_eq!(g.len(), 1, "one overlay: an area may cross between them");
+        assert_eq!((g[0].left, g[0].top, g[0].w, g[0].h), (-313, -1440, 2560, 2520));
+        assert_eq!(g[0].monitors, vec![WinRect { x: 0, y: 0, w: 2560, h: 1440 }, WinRect { x: 313, y: 1440, w: 1920, h: 1080 }]);
+        assert!(g[0].contains(100, 100), "the cursor on the lower monitor");
+        assert!(g[0].contains(-300, -1000), "on the upper one");
+        assert!(!g[0].contains(2000, 500), "not in the empty corner of the rectangle");
+    }
+
+    #[test]
+    fn monitors_with_other_scales_get_their_own_overlays() {
+        let mons = [
+            Mon { x: 0, y: 0, w: 1920, h: 1080, scale: 1.0 },
+            Mon { x: 1920, y: 0, w: 3840, h: 2160, scale: 1.5 },
+            Mon { x: -1920, y: 0, w: 1920, h: 1080, scale: 1.0 },
+        ];
+        let g = group_monitors(&mons);
+        assert_eq!(g.len(), 2);
+        assert_eq!((g[0].left, g[0].w, g[0].scale, g[0].monitors.len()), (-1920, 3840, 1.0, 2));
+        assert_eq!((g[1].left, g[1].w, g[1].scale), (1920, 3840, 1.5));
+        assert!(group_monitors(&[]).is_empty());
+        assert_eq!((group_of("shot-0"), group_of("shot-3"), group_of("settings"), group_of("shot-x")), (Some(0), Some(3), None, None));
     }
 
     #[test]
