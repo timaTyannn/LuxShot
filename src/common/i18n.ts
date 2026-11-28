@@ -50,8 +50,8 @@ const D = {
   // the settings
   subtitle: ["Настройки", "Settings"],
   lead: [
-    "Живёт в трее. Клавиша замораживает экран под курсором, дальше выделяешь и размечаешь.",
-    "Lives in the tray. A key freezes the screen under the cursor, then you select and mark up.",
+    "Живёт в трее. Клавиша замораживает все мониторы, дальше выделяешь и размечаешь.",
+    "Lives in the tray. A key freezes every monitor, then you select and mark up.",
   ],
   howTo: ["КАК СНЯТЬ", "CAPTURE"],
   modeArea: ["Область", "Area"],
