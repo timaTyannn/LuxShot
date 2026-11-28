@@ -33,6 +33,37 @@ export function Logo({ size = 22 }: { size?: number }) {
   );
 }
 
+/**
+ * The mouse (Lux design system NX/Glyph/Mouse, 20 × 24, as the hub draws it): the body's bottom in
+ * paper, the two buttons and the wheel; the part to press is paper, the rest ash. The wheel also gets
+ * its up and down arrows.
+ */
+export function Mouse({ part = "left" }: { part?: "left" | "right" | "wheel" }) {
+  const paper = "var(--color-paper)";
+  const ash = "var(--color-ash)";
+  // one button: the right half is the left one mirrored around x = 10
+  const button = "M9.5 4V6C8.5 6 8 7 8 8V10C8 11 8.5 12 9.5 12V15C8.05 15 6.87 14.48 5.94 13.81 5.3 13.34 5 12.55 5 11.76V7C5 5.5 7 4 9.5 4Z";
+  return (
+    <svg className="ico" width={20} height={24} viewBox="0 0 20 24" aria-hidden="true">
+      <path d="M5 14C6 15 7.5 16 10 16 12.5 16 14 15 15 14V16C15 18 13 20 10 20 7 20 5 18 5 16Z" fill={paper} />
+      <path d={button} fill={part === "left" ? paper : ash} />
+      <path d={button} fill={part === "right" ? paper : ash} transform="matrix(-1 0 0 1 20 0)" />
+      <rect x={9} y={7} width={2} height={4} rx={1} fill={part === "wheel" ? paper : ash} />
+      {part === "wheel" ? <path d="M8 6H12L10 4ZM8 12H12L10 14Z" fill={paper} /> : null}
+    </svg>
+  );
+}
+
+/** A mouse and a caps label after it (the hub's mouse hint). */
+export function MouseHint({ part = "left", label }: { part?: "left" | "right" | "wheel"; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium tracking-[0.08em] whitespace-nowrap text-ash uppercase">
+      <Mouse part={part} />
+      {label}
+    </span>
+  );
+}
+
 /** Arrows as the hub draws them: a chevron 6 × 3.5, 1.4 px, on a key of its own. */
 const ARROW: Record<string, [number, number, string, string]> = {
   "↑": [6, 3.5, "M0 3.5L3 0L6 3.5", "up"],

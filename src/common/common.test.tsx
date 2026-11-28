@@ -9,7 +9,7 @@ import { chip, keyName, record, type KeyLike } from "./keys.ts";
 import { COLORS, colorName, inkOn } from "./palette.ts";
 import { norm, placeBars } from "./layout.ts";
 import { ICONS, iconBox } from "./icons.ts";
-import { Icon, Kc, KeyButton, Logo } from "./ui.tsx";
+import { Icon, Kc, KeyButton, Logo, Mouse, MouseHint } from "./ui.tsx";
 
 const press = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
 
@@ -109,6 +109,19 @@ describe("keys and icons", () => {
     expect(renderToStaticMarkup(<Icon name="modeWindow" />)).toContain('fill="currentColor"');
     expect(renderToStaticMarkup(<Icon name="nope" />)).toBe("");
     expect(iconBox("nope")).toBeNull();
+  });
+  test("the mouse (NX/Glyph/Mouse): the part to press is paper, the rest ash", () => {
+    const fills = (part: "left" | "right" | "wheel") => [...renderToStaticMarkup(<Mouse part={part} />).matchAll(/fill="([^"]+)"/g)].map((m) => m[1]);
+    const [P, A] = ["var(--color-paper)", "var(--color-ash)"];
+    // the body's bottom, the left button, the right button, the wheel
+    expect(fills("left")).toEqual([P, P, A, A]);
+    expect(fills("right")).toEqual([P, A, P, A]);
+    expect(fills("wheel")).toEqual([P, A, A, P, P]);
+    expect(renderToStaticMarkup(<Mouse part="wheel" />)).toContain("M8 6H12L10 4Z");
+    expect(renderToStaticMarkup(<Mouse />)).toContain('width="20" height="24"');
+    const hint = renderToStaticMarkup(<MouseHint label="тяни — область" />);
+    expect(hint).toContain("<svg");
+    expect(hint).toContain("тяни — область");
   });
   test("the mark", () => {
     const m = renderToStaticMarkup(<Logo size={30} />);

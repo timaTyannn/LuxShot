@@ -8,9 +8,7 @@ export type Lang = "ru" | "en";
 const D = {
   // the overlay: choosing
   hintDrag: ["тяни — область", "drag for an area"],
-  hintDragKey: ["ЛКМ", "DRAG"],
-  hintClick: ["окно под курсором", "the window under the cursor"],
-  hintClickKey: ["КЛИК", "CLICK"],
+  hintClick: ["щелчок — окно", "click for a window"],
   hintScreen: ["весь экран", "full screen"],
   hintColor: ["цвет пикселя", "pixel colour"],
   hintCancel: ["отмена", "cancel"],

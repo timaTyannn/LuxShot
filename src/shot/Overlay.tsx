@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { t, type Key } from "../common/i18n.ts";
 import { COLORS, colorName } from "../common/palette.ts";
 import { placeBars } from "../common/layout.ts";
-import { Icon, Kc } from "../common/ui.tsx";
+import { Icon, Kc, MouseHint } from "../common/ui.tsx";
 import { Engine, type Tool, type Toast } from "./engine.ts";
 
 const engine = new Engine();
@@ -88,9 +88,9 @@ export function Overlay() {
 
       {/* the hints while choosing */}
       <div ref={hints} className="pointer-events-none fixed bottom-[120px] left-1/2 flex h-12 -translate-x-1/2 items-center gap-[22px] rounded-[14px] border border-l1 bg-ink0 px-[18px] opacity-0 shadow-panel transition-opacity duration-150">
+        <MouseHint label={t("hintDrag")} />
+        <MouseHint label={t("hintClick")} />
         {[
-          [t("hintDragKey"), t("hintDrag")],
-          [t("hintClickKey"), t("hintClick")],
           ["F", t("hintScreen")],
           ...(ui.multi ? [["SHIFT+F", t("hintAll")]] : []),
           ["C", t("hintColor")],
