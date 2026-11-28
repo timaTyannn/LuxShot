@@ -11,8 +11,10 @@ use tauri_plugin_global_shortcut::Shortcut;
 
 /// Ochre, the first of the six mark-up colours.
 pub const DEFAULT_COLOR: &str = "#D9C26A";
-/// The mark-up palette (the overlay shows these six; anything else falls back to ochre).
-pub const PALETTE: [&str; 6] = ["#D9C26A", "#E2574C", "#9DBF8A", "#7FA7C9", "#EDE8E1", "#0B0B0B"];
+/// The mark-up palette, as `src/common/palette.ts` (anything else falls back to ochre).
+pub const PALETTE: [&str; 12] = [
+    "#D9C26A", "#C9B79C", "#E09D69", "#E2574C", "#D49A9A", "#A99BD8", "#7FA7C9", "#6FBFB4", "#9DBF8A", "#8C867E", "#EDE8E1", "#0B0B0B",
+];
 pub const DEFAULT_KEY_AREA: &str = "Ctrl+Alt+S";
 pub const DEFAULT_KEY_OCR: &str = "Ctrl+Alt+T";
 
@@ -229,6 +231,15 @@ mod tests {
         assert_eq!(s.color, DEFAULT_COLOR);
         assert_eq!(s.ocr_lang, "");
         assert_eq!(parse(r##"{"color": "#7fa7c9"}"##).unwrap().color, "#7FA7C9");
+    }
+
+    #[test]
+    fn palette_matches_the_pages() {
+        let ts = include_str!("../../src/common/palette.ts");
+        let hexes: Vec<&str> = ts.split("hex: \"").skip(1).filter_map(|s| s.get(..7)).collect();
+        assert_eq!(hexes, PALETTE, "src/common/palette.ts and settings.rs PALETTE must list the same colours");
+        assert_eq!(PALETTE[0], DEFAULT_COLOR);
+        assert_eq!(parse(r##"{"color": "#a99bd8"}"##).unwrap().color, "#A99BD8", "a new colour is kept");
     }
 
     #[test]

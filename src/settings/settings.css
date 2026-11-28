@@ -158,6 +158,7 @@ h1 span { font-weight: 400; color: var(--ash); }
 .fmt.on { border-color: var(--paper); background: var(--paper); color: var(--ink0) !important; }
 
 .colors { display: flex; align-items: center; gap: 8px; }
+.colors + .note { margin-top: 8px; }
 .sw { width: 20px; height: 20px; padding: 0; border: 0; background: var(--c); cursor: pointer; box-shadow: inset 0 0 0 1px rgba(237, 232, 225, 0.15); }
 .sw.ink { box-shadow: inset 0 0 0 1px var(--l2); }
 .sw.on { outline: 1.5px solid var(--paper); outline-offset: 2px; }

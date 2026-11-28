@@ -102,7 +102,7 @@ body.shot {
   box-shadow: var(--shadow);
 }
 .shot-bar.on { display: flex; }
-/* the column right of the area: tools, «Undo», the colours in three rows of two */
+/* the column right of the area: tools, «Undo», the twelve colours in two columns */
 .shot-bar.vert { flex-direction: column; width: 52px; height: auto; padding: 8px 0; }
 .shot-btn {
   display: grid;
@@ -124,7 +124,7 @@ body.shot {
 .shot-line { flex: none; width: 1px; height: 24px; margin: 0 4px; background: var(--l1); }
 .shot-bar.vert .shot-line { width: 24px; height: 1px; margin: 4px 0; }
 .shot-colors { display: flex; align-items: center; gap: 8px; padding: 0 6px; }
-.shot-bar.vert .shot-colors { display: grid; grid-template-columns: repeat(2, 16px); gap: 10px; padding: 8px 0 4px; }
+.shot-bar.vert .shot-colors { display: grid; grid-template-columns: repeat(2, 16px); gap: 8px 10px; padding: 8px 0 4px; }
 .shot-color {
   flex: none;
   width: 16px;

@@ -4,6 +4,7 @@
  */
 import { lines, missing, setLang, t } from "./i18n.ts";
 import { chip, keyName, record, type KeyLike } from "./keys.ts";
+import { COLORS, colorName, inkOn } from "./palette.ts";
 
 let passed = 0;
 function eq(actual: unknown, expected: unknown, what: string): void {
@@ -32,6 +33,13 @@ eq(keyName("ArrowLeft"), "Left", "arrows");
 // chips
 eq(chip("Ctrl+Alt+S"), "CTRL+ALT+S", "chip caps");
 eq(chip("Super+PrintScreen"), "WIN+PRTSC", "chip names");
+
+// the palette
+eq(COLORS.length, 12, "twelve mark-up colours");
+eq(new Set(COLORS).size, 12, "no colour twice");
+eq(COLORS[0], "#D9C26A", "ochre first (the default)");
+eq([inkOn("#D9C26A"), inkOn("#EDE8E1"), inkOn("#0B0B0B")], [true, true, false], "the step digit: ink on light, paper on dark");
+eq([colorName("#a99bd8", "ru"), colorName("#A99BD8", "en"), colorName("#123456", "en")], ["Лаванда", "Lavender", "#123456"], "colour names");
 
 // words
 eq(missing(), [], "every word in both languages");

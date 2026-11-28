@@ -13,7 +13,8 @@ import "./shot.css";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { icon } from "../common/icons.ts";
-import { lines, setLang, t, type Key } from "../common/i18n.ts";
+import { getLang, lines, setLang, t, type Key } from "../common/i18n.ts";
+import { COLORS, colorName, inkOn } from "../common/palette.ts";
 import { kc } from "../common/keycap.ts";
 
 interface WinRect {
@@ -53,8 +54,6 @@ interface Sel {
   h: number;
 }
 
-/** Ochre (the default), signal, moss, steel, paper, ink. */
-const COLORS = ["#D9C26A", "#E2574C", "#9DBF8A", "#7FA7C9", "#EDE8E1", "#0B0B0B"];
 /** Keys 1–6; T, P are actions. */
 const TOOLS: Array<{ id: Tool; icon: string; title: Key; key: string }> = [
   { id: "arrow", icon: "arrow", title: "toolArrow", key: "1" },
@@ -385,11 +384,11 @@ function drawMarks(c: CanvasRenderingContext2D, list: Mark[], z: number, pix: Pi
       m.text.split("\n").forEach((line, i) => c.fillText(line, p[0][0], p[0][1] + i * 24 * z));
       c.restore();
     } else if (m.kind === "step") {
-      // a 26 circle, mono SemiBold 13: ink on light colours, paper on the dark one
+      // a 26 circle, mono SemiBold 13: ink on light colours, paper on dark ones
       c.beginPath();
       c.arc(p[0][0], p[0][1], 13 * z, 0, Math.PI * 2);
       c.fill();
-      c.fillStyle = m.color === "#0B0B0B" ? "#ede8e1" : "#0b0b0b";
+      c.fillStyle = inkOn(m.color) ? "#0b0b0b" : "#ede8e1";
       c.font = `600 ${13 * z}px ${FONT_MONO}`;
       c.textAlign = "center";
       c.textBaseline = "middle";
@@ -721,7 +720,10 @@ function buildBar(): void {
     b.type = "button";
     b.className = `shot-color${c === color ? " on" : ""}${c === "#0B0B0B" ? " ink" : ""}`;
     b.style.setProperty("--c", c);
-    b.setAttribute("aria-label", `${t("colorLabel")} ${c}`);
+    b.setAttribute("aria-label", colorName(c, getLang()));
+    b.dataset.tip = colorName(c, getLang());
+    b.addEventListener("mouseenter", () => showTip(b));
+    b.addEventListener("mouseleave", hideTip);
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       color = c;

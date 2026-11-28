@@ -22,7 +22,6 @@ const D = {
   toolBlur: ["Размытие", "Blur"],
   toolStep: ["Шаг с номером", "Numbered step"],
   undo: ["Отменить", "Undo"],
-  colorLabel: ["Цвет", "Colour"],
   actOcr: ["Текст с картинки", "Text from picture"],
   actPin: ["Прикрепить поверх окон", "Pin over windows"],
   actSave: ["Сохранить", "Save"],

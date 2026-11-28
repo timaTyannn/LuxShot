@@ -15,6 +15,7 @@ import { getLang, setLang, t, type Key } from "../common/i18n.ts";
 import { chip, record } from "../common/keys.ts";
 import { kc, keyButton } from "../common/keycap.ts";
 import { mountGlow } from "../common/glow.ts";
+import { COLORS, colorName } from "../common/palette.ts";
 
 type Role = "area" | "window" | "screen" | "ocr";
 interface Settings {
@@ -47,7 +48,6 @@ const MODES: Array<{ role: Role; icon: string; title: Key; line: Key; take: Key 
   { role: "screen", icon: "modeScreen", title: "modeScreen", line: "modeScreenLine", take: "takeScreen" },
   { role: "ocr", icon: "modeOcr", title: "modeOcr", line: "modeOcrLine", take: "takeOcr" },
 ];
-const COLORS = ["#D9C26A", "#E2574C", "#9DBF8A", "#7FA7C9", "#EDE8E1", "#0B0B0B"];
 
 const app = document.createElement("div");
 let view: View | null = null;
@@ -154,7 +154,8 @@ function render(): void {
         </div>
         <div class="sec">
           <div class="label">${t("color")}</div>
-          <div class="colors">${COLORS.map((c) => `<button type="button" class="sw${s.color === c ? " on" : ""}${c === "#0B0B0B" ? " ink" : ""}" data-color="${c}" style="--c:${c}" aria-label="${c}"></button>`).join("")}<span class="note right">${t("colorLine")}</span></div>
+          <div class="colors">${COLORS.map((c) => `<button type="button" class="sw${s.color === c ? " on" : ""}${c === "#0B0B0B" ? " ink" : ""}" data-color="${c}" style="--c:${c}" title="${colorName(c, view!.lang)}" aria-label="${colorName(c, view!.lang)}"></button>`).join("")}</div>
+          <div class="note">${t("colorLine")}</div>
         </div>
         <div class="sec">
           <div class="label">${t("folder")}</div>
