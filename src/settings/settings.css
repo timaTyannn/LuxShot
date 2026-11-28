@@ -1,0 +1,225 @@
+/* The settings window (src/settings/settings.ts), in the language of Lux's hub: square corners, ink
+   and paper, a hairline l1, labels in spaced capitals, key chips as keycaps, one paper button. */
+
+html,
+body.settings {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ink0);
+  color: var(--paper);
+  font: 400 13px var(--text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  color-scheme: dark;
+}
+.settings .ico { display: block; flex: none; }
+.settings button { font: inherit; color: inherit; }
+
+.app {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--l1);
+}
+/* layers, bottom up: ink, the light from above (common/glow.ts), a faint grid of dots, the interface */
+.glow { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
+body.settings::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: radial-gradient(circle at 1px 1px, rgba(237, 232, 225, 0.05) 1px, transparent 1.4px) 0 0 / 24px 24px;
+  pointer-events: none;
+}
+
+/* the header: 56, the mark and the name, minimise and close */
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 48px;
+  padding: 0 4px 0 20px;
+  border-bottom: 1px solid var(--l1);
+}
+.brand { display: flex; align-items: center; gap: 12px; font: 600 14px var(--mono); letter-spacing: 0.16em; }
+.winbtns { display: flex; }
+.winbtn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 40px;
+  border: 0;
+  background: none;
+  color: var(--ash) !important;
+  cursor: pointer;
+  transition: color 90ms linear, background 140ms linear;
+}
+.winbtn:hover { color: var(--paper) !important; background: var(--ink2); }
+.winbtn .ico { width: 14px; height: 14px; }
+
+.body { display: flex; flex: 1; min-height: 0; gap: 32px; padding: 24px 28px 18px 36px; }
+
+/* the left column: the title, the four ways */
+.left { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+h1 { margin: 0; font: 600 28px/34px var(--text); letter-spacing: -0.01em; }
+h1 span { font-weight: 400; color: var(--ash); }
+.lead { margin: 6px 0 20px; max-width: 520px; color: var(--ash); line-height: 19px; }
+.label { margin-bottom: 10px; font-weight: 500; font-size: 10px; letter-spacing: 0.14em; color: var(--ash); }
+.left > .label { padding-bottom: 10px; margin-bottom: 0; border-bottom: 1px solid var(--l1); }
+
+.mode {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 64px;
+  padding: 0 12px 0 8px;
+  border-bottom: 1px solid var(--l1);
+  cursor: pointer;
+  transition: background 140ms linear;
+}
+.mode:hover { background: rgba(26, 26, 26, 0.6); }
+.mode.on { background: var(--ink2); }
+.mode.on::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--paper); }
+.glyph { display: grid; place-items: center; flex: none; width: 44px; height: 44px; background: var(--ink2); color: var(--ash); }
+.mode.on .glyph { background: var(--ink3); color: var(--paper); }
+.glyph .ico { width: 20px; height: 20px; }
+.txt { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.txt b { font-weight: 500; font-size: 15px; }
+.txt i { font-style: normal; font-size: 12px; color: var(--ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.txt em { font-style: normal; font-size: 11px; }
+.txt .warn { color: var(--red); }
+.txt .hintline { color: var(--paper); }
+.key { display: flex; align-items: center; gap: 12px; flex: none; }
+.kbtn { display: flex; padding: 0; border: 0; background: none; cursor: pointer; }
+.num { display: grid; place-items: center; flex: none; width: 24px; }
+
+.link { padding: 0; border: 0; background: none; color: var(--ash) !important; font-size: 12px !important; cursor: pointer; white-space: nowrap; }
+.link:hover { color: var(--paper) !important; }
+
+/* «System» under the modes */
+.sys { margin-top: 22px; }
+.sysrow { display: flex; align-items: center; gap: 20px; min-height: 34px; }
+.field { display: flex; align-items: center; gap: 12px; color: var(--paper); }
+.field > span:first-child { color: var(--ash); font-size: 12px; white-space: nowrap; }
+
+/* the right panel */
+.panel {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 380px;
+  padding: 18px 22px 16px;
+  box-sizing: border-box;
+  border: 1px solid var(--l1);
+  background: rgba(11, 11, 11, 0.86);
+}
+.sec { padding-bottom: 14px; }
+.sec + .sec { padding-top: 14px; border-top: 1px solid var(--l1); }
+.note { font-size: 12px; color: var(--ash); }
+.note.right { margin-left: auto; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; }
+.grow { flex: 1; }
+
+/* radios and the checkbox: squares, as the hub's */
+.radio,
+.check { display: flex; align-items: center; gap: 10px; height: 26px; cursor: pointer; }
+.radio input,
+.check input { position: absolute; opacity: 0; pointer-events: none; }
+.radio i,
+.check i { position: relative; flex: none; width: 14px; height: 14px; box-sizing: border-box; border: 1px solid var(--l2); }
+.radio input:checked + i,
+.check input:checked + i { border-color: var(--paper); }
+.radio input:checked + i::after,
+.check input:checked + i::after { content: ""; position: absolute; inset: 3px; background: var(--paper); }
+.radio:hover i,
+.check:hover i { border-color: var(--ash); }
+.radio input:focus-visible + i,
+.check input:focus-visible + i { outline: 1px solid var(--paper); outline-offset: 2px; }
+
+.formats { display: flex; align-items: center; gap: 8px; }
+.formats + .note { margin-top: 8px; }
+.fmt {
+  width: 64px;
+  height: 32px;
+  border: 1px solid var(--l2);
+  background: none;
+  font: 600 11px var(--mono) !important;
+  letter-spacing: 0.08em;
+  color: var(--ash) !important;
+  cursor: pointer;
+  transition: border-color 140ms linear, color 90ms linear;
+}
+.fmt:hover { border-color: var(--ash); color: var(--paper) !important; }
+.fmt.on { border-color: var(--paper); background: var(--paper); color: var(--ink0) !important; }
+
+.colors { display: flex; align-items: center; gap: 8px; }
+.sw { width: 20px; height: 20px; padding: 0; border: 0; background: var(--c); cursor: pointer; box-shadow: inset 0 0 0 1px rgba(237, 232, 225, 0.15); }
+.sw.ink { box-shadow: inset 0 0 0 1px var(--l2); }
+.sw.on { outline: 1.5px solid var(--paper); outline-offset: 2px; }
+
+.path { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--paper); }
+.path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path .ico { color: var(--ash); width: 14px; height: 14px; }
+.links { display: flex; gap: 14px; flex: none; }
+.sec .note:last-child { margin-top: 4px; }
+
+.seg { display: flex; border: 1px solid var(--l2); }
+.seg button { height: 26px; padding: 0 10px; white-space: nowrap; border: 0; background: none; font-size: 12px !important; color: var(--ash) !important; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--l2); }
+.seg button:hover { color: var(--paper) !important; }
+.seg button.on { background: var(--paper); color: var(--ink0) !important; }
+
+select {
+  max-width: 168px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--l2);
+  border-radius: 0;
+  background: var(--ink1);
+  color: var(--paper);
+  font: 400 12px var(--text);
+  outline: none;
+  cursor: pointer;
+}
+select:hover,
+select:focus-visible { border-color: var(--ash); }
+
+.take {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex: none;
+  height: 48px;
+  border: 0;
+  background: var(--paper);
+  color: var(--ink0) !important;
+  font: 500 15px var(--text) !important;
+  cursor: pointer;
+  transition: transform 140ms var(--ease), background 140ms linear;
+}
+.take:hover { background: #f6f2ec; }
+.take:active { transform: scale(0.99); }
+.take-line { margin: 10px 0 0; font-size: 12px; color: var(--ash); }
+.take-line.err { color: var(--red); }
+
+/* the footer: key hints, the version, «Quit» */
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex: none;
+  height: 40px;
+  padding: 0 28px 0 36px;
+  border-top: 1px solid var(--l1);
+}
+.ver { font: 400 11px var(--mono); color: var(--l2); }
+
+button:focus-visible { outline: 1px solid var(--paper); outline-offset: 2px; }

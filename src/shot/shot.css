@@ -1,0 +1,254 @@
+/* The screenshot overlay (src/shot/shot.ts): the veil, the size chip, the magnifier, the hints, the
+   mark-up panel, the tooltips, the toasts and the recognised text. Panels r14, buttons r10, chips r8,
+   shadow 0 8 20 black 50 %. Numbers in the mono face. */
+
+html,
+body.shot {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ink0);
+  font-family: var(--text);
+  color: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+.shot .ico { display: block; flex: none; }
+.shot kbd { font-family: var(--mono); }
+
+.shot-canvas { position: fixed; inset: 0; display: block; }
+
+/* the size chip: ink0 r8, 26 high, mono 12 numbers with a text-face «×» */
+.shot-chip {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--ink0);
+  pointer-events: none;
+  opacity: 0;
+}
+.shot-chip.on { opacity: 1; }
+.shot-chip b { font: 400 12px/26px var(--mono); letter-spacing: 0.04em; }
+.shot-chip i { font: 400 12px/26px var(--text); font-style: normal; color: var(--ash); }
+
+/* the magnifier: 132 × 168, pixels 120 × 120 r8, the colour and the position */
+.shot-loupe {
+  position: fixed;
+  z-index: 2;
+  left: 0;
+  top: 0;
+  width: 132px;
+  height: 168px;
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--l1);
+  border-radius: 12px;
+  background: var(--ink0);
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  opacity: 0;
+}
+.shot-loupe.on { opacity: 1; }
+.shot-loupe canvas { display: block; width: 120px; height: 120px; border-radius: 8px; image-rendering: pixelated; }
+.shot-loupe > div { display: flex; flex-direction: column; gap: 3px; padding: 7px 2px 0; }
+.shot-loupe span { display: flex; align-items: center; gap: 6px; }
+.shot-loupe i { width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(237, 232, 225, 0.2); }
+.shot-loupe b { font: 400 11px/14px var(--mono); letter-spacing: 0.04em; }
+.shot-loupe .xy { font: 400 10px/12px var(--mono); letter-spacing: 0.04em; color: var(--ash); }
+
+/* the hints: ink0 r14, 48 high, centred, 120 above the bottom */
+.shot-hints {
+  position: fixed;
+  left: 50%;
+  bottom: 120px;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  height: 48px;
+  padding: 0 18px;
+  box-sizing: border-box;
+  border: 1px solid var(--l1);
+  border-radius: 14px;
+  background: var(--ink0);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms linear;
+}
+.shot-hints.on { opacity: 1; }
+.shot-hints span { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ash); white-space: nowrap; }
+.shot-tip kbd { font: 400 10px var(--mono); letter-spacing: 0.04em; }
+
+/* the panel: ink0 r14, 52 high, l1 border, shadow (И-05) */
+.shot-bar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 52px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--l1);
+  border-radius: 14px;
+  background: var(--ink0);
+  box-shadow: var(--shadow);
+}
+.shot-bar.on { display: flex; }
+/* the column right of the area: tools, «Undo», the colours in three rows of two */
+.shot-bar.vert { flex-direction: column; width: 52px; height: auto; padding: 8px 0; }
+.shot-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ash);
+  cursor: pointer;
+  transition: background 140ms linear, color 90ms linear, transform 140ms var(--ease);
+}
+.shot-btn:hover { color: var(--paper); transform: scale(1.018); }
+.shot-btn:active { transform: scale(0.965); }
+.shot-btn.on { background: var(--ink3); color: var(--paper); }
+.shot-btn.close { width: 28px; margin-left: 4px; }
+.shot-line { flex: none; width: 1px; height: 24px; margin: 0 4px; background: var(--l1); }
+.shot-bar.vert .shot-line { width: 24px; height: 1px; margin: 4px 0; }
+.shot-colors { display: flex; align-items: center; gap: 8px; padding: 0 6px; }
+.shot-bar.vert .shot-colors { display: grid; grid-template-columns: repeat(2, 16px); gap: 10px; padding: 8px 0 4px; }
+.shot-color {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgba(237, 232, 225, 0.2);
+  cursor: pointer;
+  transition: transform 140ms var(--ease);
+}
+.shot-color:hover { transform: scale(1.12); }
+.shot-color.on { box-shadow: 0 0 0 2px var(--ink0), 0 0 0 3.5px var(--paper); }
+.shot-color.ink { box-shadow: inset 0 0 0 1px var(--l2); }
+.shot-color.on.ink { box-shadow: inset 0 0 0 1px var(--l2), 0 0 0 2px var(--ink0), 0 0 0 3.5px var(--paper); }
+.shot-wide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  width: 128px;
+  height: 36px;
+  border-radius: 10px;
+  font: 400 13px var(--text);
+  cursor: pointer;
+  transition: transform 140ms var(--ease), border-color 140ms linear;
+}
+.shot-wide:hover { transform: scale(1.018); }
+.shot-wide:active { transform: scale(0.965); }
+.shot-wide.copy { border: 0; background: var(--paper); color: var(--ink0); font-weight: 500; }
+.shot-wide.copy .ico { width: 14px; height: 14px; }
+
+/* a button's name after 400 ms, 4 px under it */
+.shot-tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--l2);
+  border-radius: 8px;
+  background: var(--ink1);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+.shot-tip.on { opacity: 1; }
+.shot-tip kbd { height: auto; padding: 0; background: none; box-shadow: none; color: var(--ash); font-size: 10px; }
+
+/* text being typed on the picture: SemiBold 20 */
+.shot-text {
+  position: fixed;
+  min-width: 40px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 1px dashed rgba(237, 232, 225, 0.5);
+  background: none;
+  resize: none;
+  overflow: hidden;
+  font: 600 20px/24px var(--text);
+  field-sizing: content;
+}
+
+/* toasts (И-10): bottom centre, 40 from the edge, 300 × 58, ink0 r14, l1 border; icon 12 at (18, 18),
+   title Medium 13 at (42, 13), line 12 ash at (42, 33), the action 12 on the right */
+.shot-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  display: block;
+  width: 340px;
+  height: 58px;
+  box-sizing: border-box;
+  border: 1px solid var(--l1);
+  border-radius: 14px;
+  background: var(--ink0);
+  box-shadow: var(--shadow);
+  transform: translate(-50%, 8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms linear, transform 220ms var(--ease);
+}
+.shot-toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.shot-toast-ico { position: absolute; left: 17px; top: 17px; color: var(--paper); }
+.shot-toast-ico .ico { width: 12px; height: 12px; }
+.shot-toast-text { position: absolute; left: 41px; right: 14px; top: 12px; display: flex; flex-direction: column; gap: 4px; }
+.shot-toast-text b { padding-right: 90px; font-weight: 500; font-size: 13px; line-height: 16px; white-space: nowrap; }
+.shot-toast-text span { font-size: 12px; line-height: 14px; color: var(--ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot-toast-text em { font: normal 400 11px var(--mono); }
+.shot-toast > button { position: absolute; right: 14px; top: 13px; line-height: 16px; border: 0; background: none; padding: 0; font: 400 12px var(--text); color: var(--ash); cursor: pointer; }
+.shot-toast > button:hover { color: var(--paper); }
+/* the error: the only red toast; «!» in a 14 circle, «Повторить» paper, a × to close it */
+.shot-toast.err .shot-toast-ico { top: 16px; }
+.shot-toast.err .shot-toast-ico i { display: grid; place-items: center; width: 14px; height: 14px; box-sizing: border-box; border: 1.4px solid var(--red); border-radius: 50%; font: normal 700 9px/1 var(--text); color: var(--red); }
+.shot-toast.err b { color: var(--red); }
+.shot-toast.err > button:not(.shot-toast-x) { right: 34px; color: var(--paper); }
+.shot-toast.err .shot-toast-x { right: 10px; top: 13px; display: grid; place-items: center; width: 16px; height: 16px; color: var(--ash); }
+.shot-toast-x .ico { width: 10px; height: 10px; }
+
+/* «Показать»: the recognised text */
+.shot-textpop {
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+  width: 360px;
+  padding: 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--l1);
+  border-radius: 14px;
+  background: var(--ink0);
+  box-shadow: var(--shadow);
+}
+.shot-textpop.on { display: flex; }
+.shot-textpop-body { max-height: 220px; overflow-y: auto; font-size: 13px; line-height: 19px; white-space: pre-wrap; user-select: text; scrollbar-width: thin; scrollbar-color: var(--l1) transparent; }
+.shot-textpop .shot-wide { align-self: flex-end; }
+

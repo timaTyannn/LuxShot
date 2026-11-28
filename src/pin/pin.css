@@ -1,0 +1,63 @@
+/* A picture pinned over the windows (src/pin/pin.ts): r10, l2 border, shadow; × on hover; the right-
+   click menu; a short note after «Copy» or «Save». The window is transparent with 16 px of room. */
+
+html:has(body.pin),
+body.pin { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: var(--text); color: var(--paper); user-select: none; }
+.pin-box { position: fixed; left: 16px; top: 16px; width: calc(100vw - 32px); height: calc(100vh - 32px); box-sizing: border-box; border: 1px solid var(--l2); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); background: var(--ink0); }
+.pin-img { display: block; width: 100%; height: 100%; object-fit: fill; cursor: move; -webkit-user-drag: none; }
+.pin-x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(11, 11, 11, 0.7);
+  color: var(--paper);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms linear;
+}
+.pin-x .ico { width: 10px; height: 10px; }
+.pin-box:hover .pin-x { opacity: 1; }
+/* the pin's right-click menu: 260, ink1, l2, r12, rows 30, text 14 at x 28;
+   hover ink3 with a 2 px paper bar; keys mono 10 ash on the right */
+.pin-menu {
+  position: fixed;
+  display: none;
+  flex-direction: column;
+  width: 260px;
+  padding: 6px 0;
+  box-sizing: border-box;
+  border: 1px solid var(--l2);
+  border-radius: 12px;
+  background: var(--ink1);
+  box-shadow: var(--shadow);
+}
+.pin-menu.on { display: flex; }
+.pin-menu button { position: relative; display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 12px 0 28px; border: 0; background: none; text-align: left; font: 400 14px var(--text); color: var(--paper); cursor: pointer; }
+.pin-menu button:hover { background: var(--ink3); }
+.pin-menu button:hover::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--paper); }
+.pin-menu kbd { font-size: 10px; letter-spacing: 0.06em; color: var(--ash); }
+.pin-menu hr { width: 100%; height: 1px; margin: 6px 0; border: 0; background: var(--l1); }
+.pin .ico { display: block; flex: none; }
+.pin kbd { font-family: var(--mono); }
+.pin-note {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  padding: 6px 12px;
+  border: 1px solid var(--l1);
+  border-radius: 8px;
+  background: var(--ink0);
+  font-size: 12px;
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms linear;
+}
+.pin-note.on { opacity: 1; }
