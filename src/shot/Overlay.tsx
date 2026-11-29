@@ -18,9 +18,10 @@ const TOOLS: Array<{ id: Tool; icon: string; title: Key; key: string }> = [
   { id: "arrow", icon: "arrow", title: "toolArrow", key: "1" },
   { id: "rect", icon: "rect", title: "toolRect", key: "2" },
   { id: "marker", icon: "marker", title: "toolMarker", key: "3" },
-  { id: "text", icon: "text", title: "toolText", key: "4" },
-  { id: "blur", icon: "blur", title: "toolBlur", key: "5" },
-  { id: "step", icon: "step", title: "toolStep", key: "6" },
+  { id: "pen", icon: "pen", title: "toolPen", key: "4" },
+  { id: "text", icon: "text", title: "toolText", key: "5" },
+  { id: "blur", icon: "blur", title: "toolBlur", key: "6" },
+  { id: "step", icon: "step", title: "toolStep", key: "7" },
 ];
 
 /** A tooltip: beside the column, or under the row; `area` is the work area the panels are on. */

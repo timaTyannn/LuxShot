@@ -14,6 +14,7 @@ import type { View } from "../settings/api.ts";
 import { Tabs } from "../settings/parts.tsx";
 import { SettingsTab } from "../settings/SettingsTab.tsx";
 import { startTab, tabKey } from "../settings/tabs.ts";
+import { TOOL_KEYS, toPolyline } from "../shot/engine.ts";
 
 const press = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
 
@@ -263,6 +264,30 @@ describe("the settings window's tabs (as LuxMorph's)", () => {
     const html = tab(view({ autostart: true, ocr_lang: "de-DE" }));
     for (const w of ["SYSTEM", "TEXT RECOGNITION", "ABOUT", "github.com/timaTyannn/LuxShot", "WHERE THE KEYS WORK"]) expect(html).toContain(w);
     expect(html).toContain('value="de-DE"');
+    setLang("ru");
+  });
+});
+
+describe("the pen (felt-tip) and picking hand-drawn marks", () => {
+  test("keys 1–7, the pen right after the marker", () => {
+    expect(Object.values(TOOL_KEYS)).toEqual(["arrow", "rect", "marker", "pen", "text", "blur", "step"]);
+    expect(TOOL_KEYS["4"]).toBe("pen");
+  });
+  test("a stroke is picked on its line, not anywhere in its box", () => {
+    // an L: along the top, then down the right side
+    const pts: Array<[number, number]> = [[0, 0], [100, 0], [100, 100]];
+    expect(toPolyline(pts, 50, 0)).toBe(0);
+    expect(toPolyline(pts, 50, 3)).toBe(3);
+    expect(toPolyline(pts, 103, 60)).toBe(3);
+    expect(toPolyline(pts, 20, 80)).toBeGreaterThan(50);
+    expect(toPolyline([[10, 10]], 13, 14)).toBe(5);
+  });
+  test("its icon and name", () => {
+    expect(renderToStaticMarkup(<Icon name="pen" />).startsWith("<svg")).toBe(true);
+    setLang("ru");
+    expect(t("toolPen")).toBe("Фломастер");
+    setLang("en");
+    expect(t("toolPen")).toBe("Pen");
     setLang("ru");
   });
 });

@@ -11,6 +11,8 @@ export const ICONS: Record<string, IconData> = {
   arrow: { w: 10, h: 10, d: "M3 0H10V7M0 10L10 0" },
   rect: { w: 11, h: 9, d: "M0 0H11V9H0Z" },
   marker: { w: 11, h: 12.5, d: "M6.5 0L10.5 4L4 10.5H0V6.5L6.5 0ZM0 12.5H11" },
+  // the felt-tip pen (2026-11-29, drawn in the И-05 line: not in the Figma frame yet)
+  pen: { w: 11, h: 11, d: "M7.5 0L11 3.5L4 10.5L0 11L0.5 7ZM6 1.5L9.5 5" },
   text: { w: 10, h: 10, d: "M3 10H7M0 0H10M5 0V10" },
   blur: { w: 12, h: 12, d: "M0 0H4V4H0ZM8 0H12V4H8ZM4 4H8V8H4ZM0 8H4V12H0ZM8 8H12V12H8Z" },
   step: { w: 13, h: 13, d: "M6.5 0C10.1 0 13 2.9 13 6.5 13 10.1 10.1 13 6.5 13 2.9 13 0 10.1 0 6.5 0 2.9 2.9 0 6.5 0ZM5.5 4L7 3V10" },

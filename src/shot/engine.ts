@@ -50,7 +50,12 @@ export interface ShotInfo {
   lang: string;
 }
 
-export type Tool = "arrow" | "rect" | "marker" | "text" | "blur" | "step";
+export type Tool = "arrow" | "rect" | "marker" | "pen" | "text" | "blur" | "step";
+
+/** Drawn by hand, point after point: the see-through marker and the solid pen (felt-tip). */
+const FREEHAND: Tool[] = ["marker", "pen"];
+/** Half a freehand line's width, CSS px: how near a press must be to pick it. */
+const HALF_LINE: Partial<Record<Tool, number>> = { marker: 8, pen: 2 };
 export type Action = "copy" | "save" | "saveas" | "pin" | "ocr";
 export type Sel = Box;
 
@@ -477,6 +482,15 @@ export class Engine {
         p.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
         c.stroke();
         c.restore();
+      } else if (m.kind === "pen") {
+        // the felt-tip: a solid 4 px line, round, smoothed through the midpoints
+        c.lineWidth = 4 * z;
+        c.lineCap = "round";
+        c.beginPath();
+        c.moveTo(p[0][0], p[0][1]);
+        for (let i = 1; i < p.length - 1; i++) c.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2);
+        c.lineTo(p[p.length - 1][0], p[p.length - 1][1]);
+        c.stroke();
       } else if (m.kind === "blur" && p.length > 1) {
         const b = this.bounds(m);
         if (b.w > 2 && b.h > 2) pix(b.x, b.y, b.w, b.h, b.x * z, b.y * z, b.w * z, b.h * z);
@@ -515,7 +529,7 @@ export class Engine {
     }
     const xs = m.pts.map((p) => p[0]);
     const ys = m.pts.map((p) => p[1]);
-    const pad = m.kind === "marker" ? 8 : 0;
+    const pad = HALF_LINE[m.kind] ?? 0;
     const x = Math.min(...xs) - pad;
     const y = Math.min(...ys) - pad;
     return { x, y, w: Math.max(...xs) + pad - x, h: Math.max(...ys) + pad - y };
@@ -536,6 +550,9 @@ export class Engine {
       } else if (m.kind === "rect") {
         const near = Math.min(Math.abs(x - b.x), Math.abs(x - b.x - b.w), Math.abs(y - b.y), Math.abs(y - b.y - b.h));
         if (near > 7) continue;
+      } else if (FREEHAND.includes(m.kind)) {
+        // on the line itself, not anywhere in its box: a new stroke may start over an old one
+        if (toPolyline(m.pts, x, y) > (HALF_LINE[m.kind] ?? 0) + 4) continue;
       }
       return m;
     }
@@ -643,7 +660,7 @@ export class Engine {
       const sel = this.ui.sel;
       const m = this.marks[this.marks.length - 1];
       const pt: [number, number] = [clamp(e.clientX, sel.x, sel.x + sel.w) - sel.x, clamp(e.clientY, sel.y, sel.y + sel.h) - sel.y];
-      if (m.kind === "marker") m.pts.push(pt);
+      if (FREEHAND.includes(m.kind)) m.pts.push(pt);
       else m.pts[1] = pt;
     }
     this.draw();
@@ -661,7 +678,8 @@ export class Engine {
     } else if (d.kind === "mark") {
       const m = this.marks[this.marks.length - 1];
       const [[x0, y0], [x1, y1]] = [m.pts[0], m.pts[m.pts.length - 1]];
-      if (m.kind !== "marker" && Math.hypot(x1 - x0, y1 - y0) < 4) this.marks.pop();
+      // a click with the marker or the pen leaves a dot; the other tools need a drag
+      if (!FREEHAND.includes(m.kind) && Math.hypot(x1 - x0, y1 - y0) < 4) this.marks.pop();
     }
     this.draw();
   }
@@ -947,8 +965,22 @@ export interface OcrResult {
   table: { rows: number; cols: number } | null;
 }
 
-/** Keys 1–6 pick the tools. */
-export const TOOL_KEYS: Record<string, Tool> = { "1": "arrow", "2": "rect", "3": "marker", "4": "text", "5": "blur", "6": "step" };
+/** Keys 1–7 pick the tools. */
+export const TOOL_KEYS: Record<string, Tool> = { "1": "arrow", "2": "rect", "3": "marker", "4": "pen", "5": "text", "6": "blur", "7": "step" };
+
+/** How far a point is from a line through `pts` (a single point: from it). */
+export function toPolyline(pts: Array<[number, number]>, x: number, y: number): number {
+  if (pts.length === 1) return Math.hypot(x - pts[0][0], y - pts[0][1]);
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1];
+    const [x1, y1] = pts[i];
+    const l2 = (x1 - x0) ** 2 + (y1 - y0) ** 2 || 1;
+    const t = Math.max(0, Math.min(1, ((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / l2));
+    best = Math.min(best, Math.hypot(x - (x0 + t * (x1 - x0)), y - (y0 + t * (y1 - y0))));
+  }
+  return best;
+}
 
 type Pix = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) => void;
 

@@ -15,8 +15,8 @@ requests.
   `C` copies that colour as HEX. The tools, the actions and the toasts stay whole on the monitor of the
   selection (inside its work area, never over the taskbar, a neighbour or the empty corners between
   monitors).
-- **Mark-up.** Arrow, frame, highlighter, text, pixelation (hides text better than blur) and numbered
-  steps, in six colours. Marks can be moved and deleted, `Ctrl+Z` / `Ctrl+Y` undo and redo.
+- **Mark-up.** Arrow, frame, highlighter, a solid pen, text, pixelation (hides text better than blur) and numbered
+  steps, in twelve colours. Marks can be moved and deleted, `Ctrl+Z` / `Ctrl+Y` undo and redo.
 - **Copy, save, pin.** The clipboard gets a PNG that keeps every pixel. Files are saved as PNG, JPEG or
   WebP without a dialog (`Ctrl+Shift+S` asks where). A pinned picture floats over all windows: drag it,
   scroll to zoom, double-click for 100 %.
@@ -54,7 +54,7 @@ Windows 11, and installed on almost every Windows 10 with Edge).
 | choosing | drag / click | an area / the window under the cursor |
 | choosing | `F` / `Shift+F` | the monitor under the cursor / all monitors |
 | choosing | `C` / `Esc` | copy the pixel's colour / cancel |
-| marking up | `1` … `6` | arrow, frame, marker, text, blur, numbered step |
+| marking up | `1` … `7` | arrow, frame, marker, pen, text, blur, numbered step |
 | marking up | `Enter`, `Ctrl+C` | copy and close |
 | marking up | `Ctrl+S`, `Ctrl+Shift+S` | save, save as |
 | marking up | `T`, `P` | copy the text, pin over windows |

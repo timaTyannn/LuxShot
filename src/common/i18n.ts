@@ -17,6 +17,7 @@ const D = {
   toolArrow: ["Стрелка", "Arrow"],
   toolRect: ["Рамка", "Frame"],
   toolMarker: ["Маркер", "Marker"],
+  toolPen: ["Фломастер", "Pen"],
   toolText: ["Текст", "Text"],
   toolBlur: ["Размытие", "Blur"],
   toolStep: ["Шаг с номером", "Numbered step"],
