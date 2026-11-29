@@ -14,14 +14,15 @@ static RAISED: Mutex<Vec<(u32, u32, i32)>> = Mutex::new(Vec::new());
 fn family() -> Vec<u32> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
-    let mut pairs: Vec<(u32, u32)> = Vec::new();
+    let mut procs: Vec<(u32, u32, String)> = Vec::new();
     // SAFETY: a process snapshot read into a local entry and closed.
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return vec![std::process::id()] };
         let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         if Process32FirstW(snap, &mut e).is_ok() {
             loop {
-                pairs.push((e.th32ProcessID, e.th32ParentProcessID));
+                let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                procs.push((e.th32ProcessID, e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..n])));
                 if Process32NextW(snap, &mut e).is_err() {
                     break;
                 }
@@ -29,18 +30,20 @@ fn family() -> Vec<u32> {
         }
         let _ = CloseHandle(snap);
     }
-    descendants(std::process::id(), &pairs)
+    webview_family(std::process::id(), &procs)
 }
 
-/// `root` and everything below it in (pid, parent) pairs.
-pub fn descendants(root: u32, pairs: &[(u32, u32)]) -> Vec<u32> {
+/// `root` and the WebView2 processes below it: down only through children named msedgewebview2.exe. A program
+/// started from here (a game from the shelf, the core, the hub, FFmpeg) and everything under it is left alone,
+/// and so are other programs' WebView2 processes (Teams, Outlook, widgets).
+pub fn webview_family(root: u32, procs: &[(u32, u32, String)]) -> Vec<u32> {
     let mut out = vec![root];
     let mut i = 0;
     while i < out.len() {
         let p = out[i];
-        for &(pid, parent) in pairs {
-            if parent == p && pid != p && !out.contains(&pid) {
-                out.push(pid);
+        for (pid, parent, name) in procs {
+            if *parent == p && *pid != p && name.eq_ignore_ascii_case("msedgewebview2.exe") && !out.contains(pid) {
+                out.push(*pid);
             }
         }
         i += 1;
@@ -142,13 +145,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_family_is_everything_below() {
-        // 10 ← 11 ← 12, 10 ← 13; 20 is someone else's
-        let pairs = [(11, 10), (12, 11), (13, 10), (20, 1), (10, 1)];
-        let mut f = descendants(10, &pairs);
+    fn only_our_webview2_is_raised() {
+        let p = |pid: u32, parent: u32, name: &str| (pid, parent, name.to_owned());
+        let procs = [
+            p(10, 1, "app.exe"),
+            // our WebView2: the browser and its GPU process and page
+            p(11, 10, "msedgewebview2.exe"),
+            p(12, 11, "msedgewebview2.exe"),
+            p(13, 11, "MSEdgeWebView2.exe"),
+            // a game started from here, and a WebView2 of its own
+            p(14, 10, "game.exe"),
+            p(15, 14, "msedgewebview2.exe"),
+            // the core and its child
+            p(16, 10, "python.exe"),
+            p(17, 16, "msedgewebview2.exe"),
+            // someone else's WebView2 (Teams)
+            p(20, 1, "ms-teams.exe"),
+            p(21, 20, "msedgewebview2.exe"),
+        ];
+        let mut f = webview_family(10, &procs);
         f.sort();
         assert_eq!(f, vec![10, 11, 12, 13]);
-        assert_eq!(descendants(99, &pairs), vec![99]);
+        assert_eq!(webview_family(99, &procs), vec![99]);
     }
 
     #[cfg(windows)]
