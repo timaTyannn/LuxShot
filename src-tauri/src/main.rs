@@ -9,6 +9,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod apps;
+mod boost;
 mod clipboard;
 mod hotkeys;
 mod i18n;

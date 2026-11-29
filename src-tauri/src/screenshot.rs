@@ -211,10 +211,13 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, mode: &str, from_settings: bool) {
     let mode = mode_of(mode);
     // a second press while choosing: start again from scratch
     hide_overlays(app);
+    // the capture and the mark-up stay quick when a game or a render keeps the machine busy (boost.rs)
+    crate::boost::raise();
     let cursor = app.cursor_position().ok().map(|p| (p.x.round() as i32, p.y.round() as i32));
     let mut groups = group_monitors(&monitors(app));
     if groups.is_empty() {
         log::warn!("screenshot: no monitors");
+        crate::boost::lower();
         return;
     }
     if mode == "screen"
@@ -255,6 +258,10 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, mode: &str, from_settings: bool) {
         frames.push(Frame { info, left: g.left, top: g.top, bgra, from_settings });
     }
     let places: Vec<(ShotInfo, i32, i32)> = frames.iter().map(|f| (f.info.clone(), f.left, f.top)).collect();
+    if places.is_empty() {
+        // nothing was captured: no overlay will show, nothing to keep raised
+        crate::boost::lower();
+    }
     if let Ok(mut all) = FRAMES.lock() {
         *all = frames;
     }
@@ -344,6 +351,8 @@ fn hide_overlays<R: Runtime>(app: &AppHandle<R>) {
             let _ = w.hide();
         }
     }
+    // no overlay: back to normal priority (boost.rs)
+    crate::boost::lower();
 }
 
 /// Left without a result (Esc, right click with nothing chosen): a shot asked from the settings window

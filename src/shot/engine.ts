@@ -13,6 +13,12 @@
  *
  * Coordinates: the canvas works in CSS px; the frame is in physical px (× `scale`). The behaviour
  * follows Snow Shot (GPL-3); none of its code or look.
+ *
+ * Fast whatever the load (owner 2026-11-29: «рисовалось моментально, вне зависимости от того, насколько
+ * загружена видеокарта или процессор»): the frozen frame is an <img> shown once; the veil, the selection's
+ * frame and the window under the cursor are plain blocks only moved; the marks live on a canvas the size of
+ * the selection, redrawn only when they change; all of it at most once per screen frame. The magnifier
+ * reads the pixel from a copy in memory, never back from the video card.
  */
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -97,6 +103,17 @@ export interface Ui {
 }
 
 export interface Elements {
+  /** Over the picture: the pointer and the cursor. */
+  surface: HTMLElement;
+  /** The frozen frame, shown once. */
+  frame: HTMLImageElement;
+  /** The veil: four blocks (top, left, right, bottom) around the selection, or the first over everything. */
+  veil: HTMLElement;
+  /** The selection: its 1.5 px frame, then its eight handles. */
+  box: HTMLElement;
+  /** The window under the cursor while aiming. */
+  hover: HTMLElement;
+  /** The marks: a canvas the size of the selection. */
   canvas: HTMLCanvasElement;
   chip: HTMLElement;
   loupe: HTMLElement;
@@ -119,6 +136,17 @@ export class Engine {
   private ctx: CanvasRenderingContext2D | null = null;
   private shot: ShotInfo | null = null;
   private img: HTMLImageElement | null = null;
+  /** The frame in memory (the magnifier's pixel colour without a read-back from the video card). */
+  private cpu: CanvasRenderingContext2D | null = null;
+  /** A repaint is asked for this screen frame; the marks changed since the last one. */
+  private raf = 0;
+  private marksDirty = true;
+  private notifyRaf = 0;
+  /** Mosaic blocks by their place in the frame (a blur mark is not recomputed on every repaint). */
+  private mosaics = new Map<string, HTMLCanvasElement>();
+  /** The hints' size, measured once per frame shown (their words do not change meanwhile). */
+  private hintsW = 0;
+  private hintsH = 0;
   private hoverWin: Sel | null = null;
   private drag: Drag | null = null;
   private mouse = { x: -1, y: -1 };
@@ -142,9 +170,17 @@ export class Engine {
 
   snapshot = (): Ui => this.ui;
 
+  /** The state changes at once; React hears of it once per screen frame, however many moves came. */
   private set(patch: Partial<Ui>): void {
     this.ui = { ...this.ui, ...patch };
-    for (const fn of this.listeners) fn();
+    // an area being dragged out: nothing React draws depends on it yet (the size chip is the engine's)
+    const onlySel = Object.keys(patch).length === 1 && "sel" in patch;
+    if (onlySel && this.ui.phase === "pick" && this.ui.textPop === null) return;
+    if (this.notifyRaf) return;
+    this.notifyRaf = nextFrame(() => {
+      this.notifyRaf = 0;
+      for (const fn of this.listeners) fn();
+    });
   }
 
   // ------------------------------------------------------------ life
@@ -158,8 +194,8 @@ export class Engine {
       this.off.push(() => window.removeEventListener(type, fn));
     };
     const onCanvas = <K extends keyof HTMLElementEventMap>(type: K, fn: (e: HTMLElementEventMap[K]) => void): void => {
-      el.canvas.addEventListener(type, fn);
-      this.off.push(() => el.canvas.removeEventListener(type, fn));
+      el.surface.addEventListener(type, fn);
+      this.off.push(() => el.surface.removeEventListener(type, fn));
     };
     on("resize", () => {
       this.fit();
@@ -200,8 +236,7 @@ export class Engine {
     const im = new Image();
     im.crossOrigin = "anonymous";
     im.onload = () => {
-      this.img = im;
-      this.fit();
+      this.shown(im);
       // the magnifier starts where the cursor is, before the mouse moves
       if (s.cursor) this.mouse = { x: s.cursor[0] * this.k(), y: s.cursor[1] * this.k() };
       if (s.mode === "screen") {
@@ -264,8 +299,7 @@ export class Engine {
     this.set({ multi: true, lang });
     const im = new Image();
     im.onload = () => {
-      this.img = im;
-      this.fit();
+      this.shown(im);
       this.draw();
       this.set({ ready: true });
     };
@@ -287,17 +321,31 @@ export class Engine {
   async cancel(done = false): Promise<void> {
     this.reset();
     this.img = null;
+    this.cpu = null;
+    this.mosaics.clear();
     this.set({ ready: false });
     if (isTauri()) await invoke("shot_cancel", { done }).catch(() => undefined);
   }
 
+  /** The frame is loaded: it goes on screen once, and into memory for the magnifier. */
+  private shown(im: HTMLImageElement): void {
+    this.img = im;
+    this.hintsW = this.hintsH = 0;
+    this.mosaics.clear();
+    const c = document.createElement("canvas");
+    c.width = im.naturalWidth;
+    c.height = im.naturalHeight;
+    this.cpu = c.getContext("2d", { willReadFrequently: true });
+    this.cpu?.drawImage(im, 0, 0);
+    if (this.el) this.el.frame.src = im.src;
+    this.fit();
+  }
+
   private fit(): void {
     if (!this.el) return;
-    const dpr = devicePixelRatio || 1;
-    this.el.canvas.width = Math.round(innerWidth * dpr);
-    this.el.canvas.height = Math.round(innerHeight * dpr);
-    this.el.canvas.style.width = `${innerWidth}px`;
-    this.el.canvas.style.height = `${innerHeight}px`;
+    this.el.frame.style.width = `${innerWidth}px`;
+    this.el.frame.style.height = `${innerHeight}px`;
+    this.draw();
   }
 
   // ------------------------------------------------------------ drawing
@@ -307,51 +355,90 @@ export class Engine {
     return this.shot ? innerWidth / this.shot.w : 1;
   }
 
-  draw(): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    const dpr = devicePixelRatio || 1;
+  /**
+   * One repaint on the next screen frame, however many moves come before it. `marks`: the marks (or what
+   * they stand on) may have changed; a plain cursor move passes false.
+   */
+  draw(marks = true): void {
+    if (marks) this.marksDirty = true;
+    if (this.raf) return;
+    this.raf = nextFrame(() => {
+      this.raf = 0;
+      this.paint();
+    });
+  }
+
+  private paint(): void {
+    const el = this.el;
+    if (!el) return;
     const sel = this.ui.sel;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    if (!this.img) return this.paintBits();
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.img, 0, 0, innerWidth, innerHeight);
+    const on = this.img !== null;
+    const dpr = devicePixelRatio || 1;
+    // whole device pixels: the blocks meet without a seam
+    const px = (v: number): number => Math.round(v * dpr) / dpr;
+    el.frame.style.visibility = on ? "visible" : "hidden";
     // the veil: black 55 %, clear inside the selection
-    ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-    ctx.beginPath();
-    ctx.rect(0, 0, innerWidth, innerHeight);
-    if (sel) ctx.rect(sel.x + sel.w, sel.y, -sel.w, sel.h);
-    ctx.fill("evenodd");
+    const [top, left, right, bottom] = Array.from(el.veil.children) as HTMLElement[];
+    el.veil.style.display = on ? "block" : "none";
     if (sel) {
-      ctx.save();
-      ctx.translate(sel.x, sel.y);
-      ctx.beginPath();
-      ctx.rect(0, 0, sel.w, sel.h);
-      ctx.clip();
-      this.drawMarks(ctx, this.marks, 1, (sx, sy, sw, sh, dx, dy, dw, dh) => this.mosaic(ctx, sel.x + sx, sel.y + sy, sw, sh, dx, dy, dw, dh));
-      if (this.picked) {
-        const b = this.bounds(this.picked);
-        ctx.strokeStyle = "rgba(237, 232, 225, 0.8)";
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 3]);
-        ctx.strokeRect(b.x - 4.5, b.y - 4.5, b.w + 9, b.h + 9);
-        ctx.setLineDash([]);
-      }
-      ctx.restore();
-      // the frame: 1.5 px paper, 8 handles 8 × 8
-      ctx.strokeStyle = "#ede8e1";
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(sel.x + 0.75, sel.y + 0.75, sel.w - 1.5, sel.h - 1.5);
-      ctx.fillStyle = "#ede8e1";
-      for (const [hx, hy] of corners(sel)) ctx.fillRect(Math.round(hx) - 4, Math.round(hy) - 4, 8, 8);
-    } else if (this.hoverWin && this.ui.phase === "pick" && !this.drag) {
-      // the window under the cursor: a 2 px paper frame
-      ctx.strokeStyle = "#ede8e1";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(this.hoverWin.x + 1, this.hoverWin.y + 1, this.hoverWin.w - 2, this.hoverWin.h - 2);
+      const [x0, y0, x1, y1] = [px(sel.x), px(sel.y), px(sel.x + sel.w), px(sel.y + sel.h)];
+      stretch(top, 0, 0, innerWidth, y0);
+      stretch(left, 0, y0, x0, y1 - y0);
+      stretch(right, x1, y0, innerWidth - x1, y1 - y0);
+      stretch(bottom, 0, y1, innerWidth, innerHeight - y1);
+    } else {
+      stretch(top, 0, 0, innerWidth, innerHeight);
+      for (const b of [left, right, bottom]) stretch(b, 0, 0, 0, 0);
     }
+    // the selection: a 1.5 px paper frame and 8 handles 8 × 8
+    el.box.style.display = on && sel ? "block" : "none";
+    if (on && sel) {
+      const [frame, ...handles] = Array.from(el.box.children) as HTMLElement[];
+      place(frame, px(sel.x), px(sel.y), px(sel.x + sel.w) - px(sel.x), px(sel.y + sel.h) - px(sel.y));
+      corners(sel).forEach(([hx, hy], i) => handles[i] && place(handles[i], Math.round(hx) - 4, Math.round(hy) - 4, 8, 8));
+    }
+    // the window under the cursor while aiming: a 2 px paper frame
+    const hw = on && !sel && this.ui.phase === "pick" && !this.drag ? this.hoverWin : null;
+    el.hover.style.display = hw ? "block" : "none";
+    if (hw) place(el.hover, px(hw.x), px(hw.y), px(hw.x + hw.w) - px(hw.x), px(hw.y + hw.h) - px(hw.y));
+    this.renderMarks(sel);
     this.paintBits();
+  }
+
+  /** The marks on their own canvas, the size of the selection, redrawn only when something changed. */
+  private renderMarks(sel: Sel | null): void {
+    const el = this.el;
+    const ctx = this.ctx;
+    if (!el || !ctx) return;
+    const cv = el.canvas;
+    if (!sel || !this.img || (!this.marks.length && !this.picked)) {
+      if (cv.style.display !== "none") cv.style.display = "none";
+      this.marksDirty = false;
+      return;
+    }
+    const dpr = devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(sel.w * dpr));
+    const h = Math.max(1, Math.round(sel.h * dpr));
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w;
+      cv.height = h;
+      this.marksDirty = true;
+    }
+    cv.style.display = "block";
+    place(cv, sel.x, sel.y, sel.w, sel.h);
+    if (!this.marksDirty) return;
+    this.marksDirty = false;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, sel.w, sel.h);
+    this.drawMarks(ctx, this.marks, 1, (sx, sy, sw, sh, dx, dy, dw, dh) => this.mosaic(ctx, sel.x + sx, sel.y + sy, sw, sh, dx, dy, dw, dh));
+    if (this.picked) {
+      const b = this.bounds(this.picked);
+      ctx.strokeStyle = "rgba(237, 232, 225, 0.8)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(b.x - 4.5, b.y - 4.5, b.w + 9, b.h + 9);
+      ctx.setLineDash([]);
+    }
   }
 
   private paintBits(): void {
@@ -396,7 +483,8 @@ export class Engine {
     g.fillStyle = "#0b0b0b";
     g.fillRect(0, 0, 120, 120);
     g.drawImage(this.img, px - 7, py - 7, 15, 15, 0, 0, 120, 120);
-    const d = g.getImageData(60, 60, 1, 1).data;
+    // from the copy in memory: reading the screen's canvas back would wait for a busy video card
+    const d = this.cpu?.getImageData(px, py, 1, 1).data ?? [0, 0, 0];
     g.strokeStyle = "rgba(11, 11, 11, 0.2)";
     g.lineWidth = 1;
     g.beginPath();
@@ -428,11 +516,18 @@ export class Engine {
     if (!hints) return;
     const on = this.ui.phase === "pick" && this.img !== null && !this.drag;
     const mon = this.screenAtCursor().mon;
-    hints.style.left = `${mon.x + mon.w / 2}px`;
-    hints.style.bottom = `${innerHeight - mon.y - mon.h + 120}px`;
-    const r = hints.getBoundingClientRect();
-    const near = this.mouse.y > r.top - 200 && this.mouse.x > r.left - 160 && this.mouse.x < r.right + 160;
-    hints.style.opacity = on && !near ? "1" : "0";
+    const left = `${mon.x + mon.w / 2}px`;
+    const bottom = `${innerHeight - mon.y - mon.h + 120}px`;
+    if (hints.style.left !== left) hints.style.left = left;
+    if (hints.style.bottom !== bottom) hints.style.bottom = bottom;
+    // its box from the numbers, not from the page: asking the page would lay it out again on every move
+    const w = (this.hintsW ||= hints.offsetWidth);
+    const h = (this.hintsH ||= hints.offsetHeight);
+    const top = mon.y + mon.h - 120 - h;
+    const x0 = mon.x + mon.w / 2 - w / 2;
+    const near = this.mouse.y > top - 200 && this.mouse.x > x0 - 160 && this.mouse.x < x0 + w + 160;
+    const opacity = on && !near ? "1" : "0";
+    if (hints.style.opacity !== opacity) hints.style.opacity = opacity;
   }
 
   /** Marks in the selection's CSS px, drawn × `z` (1 on screen, the frame's scale when saving). */
@@ -563,10 +658,16 @@ export class Engine {
   private mosaic(c: CanvasRenderingContext2D, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void {
     if (!this.img || !this.shot) return;
     const f = 1 / this.k();
-    const tmp = document.createElement("canvas");
-    tmp.width = Math.max(1, Math.round(sw / BLOCK));
-    tmp.height = Math.max(1, Math.round(sh / BLOCK));
-    tmp.getContext("2d")!.drawImage(this.img, sx * f, sy * f, sw * f, sh * f, 0, 0, tmp.width, tmp.height);
+    const key = `${sx},${sy},${sw},${sh}`;
+    let tmp = this.mosaics.get(key);
+    if (!tmp) {
+      tmp = document.createElement("canvas");
+      tmp.width = Math.max(1, Math.round(sw / BLOCK));
+      tmp.height = Math.max(1, Math.round(sh / BLOCK));
+      tmp.getContext("2d")!.drawImage(this.img, sx * f, sy * f, sw * f, sh * f, 0, 0, tmp.width, tmp.height);
+      if (this.mosaics.size > 64) this.mosaics.clear();
+      this.mosaics.set(key, tmp);
+    }
     c.save();
     c.imageSmoothingEnabled = false;
     c.drawImage(tmp, 0, 0, tmp.width, tmp.height, dx, dy, dw, dh);
@@ -635,8 +736,9 @@ export class Engine {
     const d = this.drag;
     if (!d) {
       if (this.ui.phase === "pick") this.hoverWin = this.windowAt(this.mouse.x, this.mouse.y);
-      if (this.el) this.el.canvas.style.cursor = this.cursorAt(this.mouse.x, this.mouse.y);
-      return this.draw();
+      if (this.el) this.el.surface.style.cursor = this.cursorAt(this.mouse.x, this.mouse.y);
+      // only the cursor moved: the marks stay as drawn
+      return this.draw(false);
     }
     const dx = e.clientX - d.x0;
     const dy = e.clientY - d.y0;
@@ -659,9 +761,10 @@ export class Engine {
     } else if (d.kind === "mark" && this.ui.sel) {
       const sel = this.ui.sel;
       const m = this.marks[this.marks.length - 1];
-      const pt: [number, number] = [clamp(e.clientX, sel.x, sel.x + sel.w) - sel.x, clamp(e.clientY, sel.y, sel.y + sel.h) - sel.y];
-      if (FREEHAND.includes(m.kind)) m.pts.push(pt);
-      else m.pts[1] = pt;
+      const at = (ev: PointerEvent): [number, number] => [clamp(ev.clientX, sel.x, sel.x + sel.w) - sel.x, clamp(ev.clientY, sel.y, sel.y + sel.h) - sel.y];
+      // a hand-drawn line takes every point the mouse gave since the last screen frame: smooth even when frames are rare
+      if (FREEHAND.includes(m.kind)) for (const ev of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) m.pts.push(at(ev));
+      else m.pts[1] = at(e);
     }
     this.draw();
   }
@@ -983,6 +1086,21 @@ export function toPolyline(pts: Array<[number, number]>, x: number, y: number): 
 }
 
 type Pix = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) => void;
+
+/** The next screen frame (a timer where there is no screen, as in the tests). */
+const nextFrame = (fn: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(fn) : (setTimeout(fn, 16) as unknown as number));
+
+/** A 1 × 1 px block stretched to x, y, w × h: only the compositor moves it (no layout, no repaint). */
+function stretch(d: HTMLElement, x: number, y: number, w: number, h: number): void {
+  d.style.transform = `translate(${x}px, ${y}px) scale(${Math.max(0, w)}, ${Math.max(0, h)})`;
+}
+
+/** A block at x, y, w × h CSS px (moved, never repainted). */
+function place(d: HTMLElement, x: number, y: number, w: number, h: number): void {
+  d.style.transform = `translate(${x}px, ${y}px)`;
+  d.style.width = `${Math.max(0, w)}px`;
+  d.style.height = `${Math.max(0, h)}px`;
+}
 
 function corners(s: Sel): Array<[number, number, string]> {
   const { x, y, w, h } = s;

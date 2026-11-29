@@ -30,6 +30,11 @@ type Tip = { text: string; keys: string; x: number; y: number; beside: boolean; 
 export function Overlay() {
   const ui = useSyncExternalStore(engine.subscribe, engine.snapshot);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLImageElement>(null);
+  const veil = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const hover = useRef<HTMLDivElement>(null);
   const chip = useRef<HTMLDivElement>(null);
   const loupe = useRef<HTMLDivElement>(null);
   const loupeCanvas = useRef<HTMLCanvasElement>(null);
@@ -41,7 +46,19 @@ export function Overlay() {
   const tipTimer = useRef(0);
 
   useEffect(() => {
-    engine.attach({ canvas: canvas.current!, chip: chip.current!, loupe: loupe.current!, loupeCanvas: loupeCanvas.current!, loupeInfo: loupeInfo.current!, hints: hints.current! });
+    engine.attach({
+      surface: surface.current!,
+      frame: frame.current!,
+      veil: veil.current!,
+      box: box.current!,
+      hover: hover.current!,
+      canvas: canvas.current!,
+      chip: chip.current!,
+      loupe: loupe.current!,
+      loupeCanvas: loupeCanvas.current!,
+      loupeInfo: loupeInfo.current!,
+      hints: hints.current!,
+    });
     return () => engine.detach();
   }, []);
 
@@ -76,7 +93,23 @@ export function Overlay() {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-ink0 text-paper">
-      <canvas ref={canvas} className="fixed inset-0 block" />
+      {/* the picture once, then plain blocks moved over it: nothing full-screen is redrawn on a move */}
+      <img ref={frame} alt="" draggable={false} className="pointer-events-none fixed top-0 left-0 block max-w-none select-none" />
+      <div ref={veil} className="pointer-events-none fixed inset-0 [&>i]:absolute [&>i]:top-0 [&>i]:left-0 [&>i]:block [&>i]:h-px [&>i]:w-px [&>i]:origin-top-left [&>i]:bg-black/55">
+        <i />
+        <i />
+        <i />
+        <i />
+      </div>
+      <canvas ref={canvas} className="pointer-events-none fixed top-0 left-0 hidden" />
+      <div ref={box} className="pointer-events-none fixed inset-0 hidden [&>i]:absolute [&>i]:top-0 [&>i]:left-0 [&>i]:block">
+        <i className="shadow-[inset_0_0_0_1.5px_#ede8e1]" />
+        {Array.from({ length: 8 }, (_, i) => (
+          <i key={i} className="bg-paper" />
+        ))}
+      </div>
+      <div ref={hover} className="pointer-events-none fixed top-0 left-0 hidden shadow-[inset_0_0_0_2px_#ede8e1]" />
+      <div ref={surface} className="fixed inset-0" />
 
       {/* «640 × 380» */}
       <div
