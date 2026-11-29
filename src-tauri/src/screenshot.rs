@@ -59,6 +59,9 @@ pub struct ShotInfo {
     pub scale: f64,
     pub windows: Vec<WinRect>,
     pub monitors: Vec<WinRect>,
+    /// Each monitor's work area (without the taskbar), in the same order: the overlay's panels stay
+    /// inside the one that holds the selection.
+    pub work: Vec<WinRect>,
     /// The cursor in this frame at the key press, when it was over one of its monitors.
     pub cursor: Option<[i32; 2]>,
     /// `panel` | `copy` | `save`
@@ -104,7 +107,8 @@ pub fn group_of(label: &str) -> Option<usize> {
 
 // ---------------------------------------------------------------- monitors
 
-/// A monitor on the virtual desktop, physical px.
+/// A monitor on the virtual desktop, physical px, and its work area (`[x, y, w, h]`, without the
+/// taskbar).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mon {
     pub x: i32,
@@ -112,6 +116,17 @@ pub struct Mon {
     pub w: i32,
     pub h: i32,
     pub scale: f64,
+    pub work: [i32; 4],
+}
+
+impl Mon {
+    /// The work area inside the monitor; the whole monitor when Windows gives none.
+    fn work_rect(&self) -> [i32; 4] {
+        let [x, y, w, h] = self.work;
+        let (l, t) = (x.max(self.x), y.max(self.y));
+        let (r, b) = ((x + w).min(self.x + self.w), (y + h).min(self.y + self.h));
+        if r - l < 64 || b - t < 64 { [self.x, self.y, self.w, self.h] } else { [l, t, r - l, b - t] }
+    }
 }
 
 /// Monitors that share one overlay: their bounding rectangle on the virtual desktop and each monitor
@@ -124,6 +139,8 @@ pub struct Group {
     pub h: i32,
     pub scale: f64,
     pub monitors: Vec<WinRect>,
+    /// Each monitor's work area, in the same order.
+    pub work: Vec<WinRect>,
 }
 
 impl Group {
@@ -155,6 +172,13 @@ pub fn group_monitors(mons: &[Mon]) -> Vec<Group> {
                 h: bottom - top,
                 scale,
                 monitors: ms.iter().map(|m| WinRect { x: m.x - left, y: m.y - top, w: m.w, h: m.h }).collect(),
+                work: ms
+                    .iter()
+                    .map(|m| {
+                        let [x, y, w, h] = m.work_rect();
+                        WinRect { x: x - left, y: y - top, w, h }
+                    })
+                    .collect(),
             }
         })
         .collect()
@@ -164,7 +188,17 @@ fn monitors<R: Runtime>(app: &AppHandle<R>) -> Vec<Mon> {
     app.available_monitors()
         .unwrap_or_default()
         .iter()
-        .map(|m| Mon { x: m.position().x, y: m.position().y, w: m.size().width as i32, h: m.size().height as i32, scale: m.scale_factor() })
+        .map(|m| {
+            let wa = m.work_area();
+            Mon {
+                x: m.position().x,
+                y: m.position().y,
+                w: m.size().width as i32,
+                h: m.size().height as i32,
+                scale: m.scale_factor(),
+                work: [wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32],
+            }
+        })
         .filter(|m| m.w > 0 && m.h > 0)
         .collect()
 }
@@ -211,6 +245,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, mode: &str, from_settings: bool) {
             scale: g.scale,
             windows: windows_on(g.left, g.top, g.w, g.h),
             monitors: g.monitors.clone(),
+            work: g.work.clone(),
             cursor: cursor.filter(|&(x, y)| g.contains(x, y)).map(|(x, y)| [x - g.left, y - g.top]),
             after: s.after.clone(),
             color: s.color.clone(),
@@ -895,6 +930,7 @@ mod tests {
             scale: 1.0,
             windows: vec![],
             monitors: vec![WinRect { x: 0, y: 0, w: w as i32, h: h as i32 }],
+            work: vec![WinRect { x: 0, y: 0, w: w as i32, h: h as i32 }],
             cursor: None,
             after: "panel".into(),
             color: "#D9C26A".into(),
@@ -1066,8 +1102,12 @@ mod tests {
 
     #[test]
     fn monitors_with_one_scale_share_an_overlay() {
-        // the 2560 × 1440 above and to the left of a 1920 × 1080, both at 100 %
-        let mons = [Mon { x: -313, y: -1440, w: 2560, h: 1440, scale: 1.0 }, Mon { x: 0, y: 0, w: 1920, h: 1080, scale: 1.0 }];
+        // the 2560 × 1440 above and to the left of a 1920 × 1080, both at 100 %; the taskbar (48) is on
+        // the lower one
+        let mons = [
+            Mon { x: -313, y: -1440, w: 2560, h: 1440, scale: 1.0, work: [-313, -1440, 2560, 1440] },
+            Mon { x: 0, y: 0, w: 1920, h: 1080, scale: 1.0, work: [0, 0, 1920, 1032] },
+        ];
         let g = group_monitors(&mons);
         assert_eq!(g.len(), 1, "one overlay: an area may cross between them");
         assert_eq!((g[0].left, g[0].top, g[0].w, g[0].h), (-313, -1440, 2560, 2520));
@@ -1075,19 +1115,24 @@ mod tests {
         assert!(g[0].contains(100, 100), "the cursor on the lower monitor");
         assert!(g[0].contains(-300, -1000), "on the upper one");
         assert!(!g[0].contains(2000, 500), "not in the empty corner of the rectangle");
+        assert_eq!(g[0].work, vec![WinRect { x: 0, y: 0, w: 2560, h: 1440 }, WinRect { x: 313, y: 1440, w: 1920, h: 1032 }], "work areas in the frame");
     }
 
     #[test]
     fn monitors_with_other_scales_get_their_own_overlays() {
         let mons = [
-            Mon { x: 0, y: 0, w: 1920, h: 1080, scale: 1.0 },
-            Mon { x: 1920, y: 0, w: 3840, h: 2160, scale: 1.5 },
-            Mon { x: -1920, y: 0, w: 1920, h: 1080, scale: 1.0 },
+            Mon { x: 0, y: 0, w: 1920, h: 1080, scale: 1.0, work: [0, 0, 1920, 1040] },
+            // Windows gave no work area: the whole monitor
+            Mon { x: 1920, y: 0, w: 3840, h: 2160, scale: 1.5, work: [0, 0, 0, 0] },
+            // a taskbar on the left
+            Mon { x: -1920, y: 0, w: 1920, h: 1080, scale: 1.0, work: [-1858, 0, 1858, 1080] },
         ];
         let g = group_monitors(&mons);
         assert_eq!(g.len(), 2);
         assert_eq!((g[0].left, g[0].w, g[0].scale, g[0].monitors.len()), (-1920, 3840, 1.0, 2));
         assert_eq!((g[1].left, g[1].w, g[1].scale), (1920, 3840, 1.5));
+        assert_eq!(g[1].work, vec![WinRect { x: 0, y: 0, w: 3840, h: 2160 }]);
+        assert_eq!(g[0].work, vec![WinRect { x: 1920, y: 0, w: 1920, h: 1040 }, WinRect { x: 62, y: 0, w: 1858, h: 1080 }]);
         assert!(group_monitors(&[]).is_empty());
         assert_eq!((group_of("shot-0"), group_of("shot-3"), group_of("settings"), group_of("shot-x")), (Some(0), Some(3), None, None));
     }

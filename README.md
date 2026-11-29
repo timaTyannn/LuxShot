@@ -12,7 +12,9 @@ requests.
 - **Area, window or the whole monitor, on every monitor.** The key freezes all your monitors at once.
   Drag for an area (it may cross from one monitor to the next), click a highlighted window to take it
   whole, press `F` for the monitor under the cursor or `Shift+F` for all of them in one picture. A magnifier shows the pixel under the cursor, its colour and position;
-  `C` copies that colour as HEX.
+  `C` copies that colour as HEX. The tools, the actions and the toasts stay whole on the monitor of the
+  selection (inside its work area, never over the taskbar, a neighbour or the empty corners between
+  monitors).
 - **Mark-up.** Arrow, frame, highlighter, text, pixelation (hides text better than blur) and numbered
   steps, in six colours. Marks can be moved and deleted, `Ctrl+Z` / `Ctrl+Y` undo and redo.
 - **Copy, save, pin.** The clipboard gets a PNG that keeps every pixel. Files are saved as PNG, JPEG or
@@ -66,9 +68,16 @@ the settings.
 
 ## Settings
 
-The settings window has: a key for each mode, what happens after a capture (mark-up panel, straight to
-the clipboard, straight to a file), the file format, the mark-up colour, the folder (by default
-`Pictures\LuxShot`), starting with Windows, the interface language and the OCR language.
+The settings window has two tabs (`Q` and `E` switch them, as in LuxMorph). **Capture**: a key for each
+mode, what happens after a capture (mark-up panel, straight to the clipboard, straight to a file), the
+file format, the mark-up colour, the folder (by default `Pictures\LuxShot`). **Settings**: where the keys
+work, starting with Windows, the interface language, the OCR language, the source code.
+
+**Where the keys work**: everywhere, everywhere but the listed programs, or only in them. Programs are
+added from the ones open now or as an `.exe` from disk. While a program the keys must not work in is in
+front, LuxShot lets its keys go, so the press reaches that program (`Ctrl+Shift+S` stays its «Save as»),
+and takes them back when it leaves. «Only in» with an empty list means nowhere. The same setting, with
+the same `apps_mode` and `apps` in `settings.json`, is in LuxMorph.
 
 They are kept in `%APPDATA%\LuxShot\settings.json`, the log in `%APPDATA%\LuxShot\logs`. «Start with
 Windows» is the usual `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry.
@@ -123,8 +132,9 @@ cargo clippy --all-targets -- -D warnings
 panels' layout around the area, the keycaps, icons and colours (React components rendered to markup;
 `bun test --coverage` shows it covers those modules fully). `cargo test` drives the shell on tauri's mock runtime, with no window and no
 screen capture: saving in each format, refusals, text recognition on a blank area, tables from word
-boxes and the clipboard's HTML, how monitors are grouped, the frame protocol, pins, the settings file
-and the global keys (on Ctrl+Alt+Shift+F24, so nothing of yours is taken).
+boxes and the clipboard's HTML, how monitors are grouped, the frame protocol, pins, the settings file,
+the «where the keys work» rule and the global keys (on Ctrl+Alt+Shift+F24, so nothing of yours is
+taken).
 What needs a real screen (freezing the monitor, the clipboard, the dialogs) is checked by hand.
 
 ## How it is put together
@@ -135,10 +145,11 @@ What needs a real screen (freezing the monitor, the clipboard, the dialogs) is c
 | `src-tauri/src/screenshot.rs` | freezing the monitors, the overlay windows, saving, pins, OCR |
 | `src-tauri/src/table.rs` | tables in recognised text: rows, columns, TSV and HTML |
 | `src-tauri/src/settings.rs`, `hotkeys.rs` | the settings file and the global keys |
+| `src-tauri/src/apps.rs` | where the keys work: the program in front, the programs open now |
 | `src-tauri/src/clipboard.rs`, `win.rs` | the clipboard, dialogs, autostart, one running copy |
 | `src/shot/` | the overlay: `engine.ts` draws the frame and the mark-up on a canvas (no React, so it never lags), `Overlay.tsx` is the panels and toasts |
 | `src/pin/` | a pinned picture |
-| `src/settings/` | the settings window |
+| `src/settings/` | the settings window: `App.tsx` the capture tab, `SettingsTab.tsx` the settings tab |
 | `src/common/` | words in both languages, key recording, the Tailwind theme, icons, keys, colours, the panels' layout |
 | `scripts/` | the release build, the icon drawing |
 

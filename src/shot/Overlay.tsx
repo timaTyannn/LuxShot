@@ -3,11 +3,12 @@
  * magnifier, the size chip and the hints are elements the engine paints on every mouse move; the tool
  * column, the action row, the tooltips, the toasts, the recognised text and the text being typed are
  * React, fed by the engine's slow state. Panels r14, buttons r10, chips r8, shadow 0 8 20 black 50 %.
+ * All of them stay on the selection's monitor, inside its work area (engine.screenOf).
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { t, type Key } from "../common/i18n.ts";
 import { COLORS, colorName } from "../common/palette.ts";
-import { placeBars } from "../common/layout.ts";
+import { fit, placeBars, type Box } from "../common/layout.ts";
 import { Icon, Kc, MouseHint } from "../common/ui.tsx";
 import { Engine, type Tool, type Toast } from "./engine.ts";
 
@@ -22,8 +23,8 @@ const TOOLS: Array<{ id: Tool; icon: string; title: Key; key: string }> = [
   { id: "step", icon: "step", title: "toolStep", key: "6" },
 ];
 
-/** A tooltip: beside the column, or under the row. */
-type Tip = { text: string; keys: string; x: number; y: number; beside: boolean } | null;
+/** A tooltip: beside the column, or under the row; `area` is the work area the panels are on. */
+type Tip = { text: string; keys: string; x: number; y: number; beside: boolean; area: Box } | null;
 
 export function Overlay() {
   const ui = useSyncExternalStore(engine.subscribe, engine.snapshot);
@@ -46,7 +47,8 @@ export function Overlay() {
   // the two panels around the area (Lightshot's layout), measured after each render
   useLayoutEffect(() => {
     if (!ui.sel || !column.current || !row.current) return;
-    const p = placeBars(ui.sel, { w: row.current.offsetWidth, h: row.current.offsetHeight }, { w: column.current.offsetWidth, h: column.current.offsetHeight }, { w: innerWidth, h: innerHeight });
+    const area = engine.screenOf(ui.sel).work;
+    const p = placeBars(ui.sel, { w: row.current.offsetWidth, h: row.current.offsetHeight }, { w: column.current.offsetWidth, h: column.current.offsetHeight }, area);
     row.current.style.transform = `translate(${p.row.x}px, ${p.row.y}px)`;
     column.current.style.transform = `translate(${p.col.x}px, ${p.col.y}px)`;
   });
@@ -57,7 +59,8 @@ export function Overlay() {
     tipTimer.current = window.setTimeout(() => {
       const r = el.getBoundingClientRect();
       const beside = column.current?.contains(el) ?? false;
-      setTip({ text, keys, x: beside ? r.right : r.left + r.width / 2, y: beside ? r.top + r.height / 2 : r.bottom, beside });
+      const area = engine.screenOf({ x: r.left, y: r.top, w: r.width, h: r.height }).work;
+      setTip({ text, keys, x: beside ? r.right : r.left + r.width / 2, y: beside ? r.top + r.height / 2 : r.bottom, beside, area });
     }, 400);
   };
   const hideTip = (): void => {
@@ -153,8 +156,8 @@ export function Overlay() {
       ) : null}
 
       {tip ? <Tooltip tip={tip} column={column.current} /> : null}
-      {ui.toast ? <ToastView toast={ui.toast} /> : null}
-      {ui.textPop !== null && ui.sel ? <TextPop text={ui.textPop} anchor={ui.sel} /> : null}
+      {ui.toast ? <ToastView toast={ui.toast} area={engine.toastScreen().work} /> : null}
+      {ui.textPop !== null && ui.sel ? <TextPop text={ui.textPop} anchor={ui.sel} area={engine.screenOf(ui.sel).work} /> : null}
       {ui.typing ? <Typing at={ui.typing} /> : null}
     </div>
   );
@@ -184,18 +187,20 @@ function Tooltip({ tip, column }: { tip: NonNullable<Tip>; column: HTMLElement |
     if (!el) return;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
+    const a = tip.area;
     let x: number;
     let y: number;
     if (column && tip.beside) {
-      // beside the column: to its right, or to its left at the screen's edge
+      // beside the column: to its right, or to its left at the monitor's edge
       const col = column.getBoundingClientRect();
-      x = col.right + 8 + w > innerWidth - 4 ? col.left - 8 - w : col.right + 8;
+      x = col.right + 8 + w > a.x + a.w - 4 ? col.left - 8 - w : col.right + 8;
       y = tip.y - h / 2;
     } else {
-      x = Math.min(Math.max(tip.x - w / 2, 4), innerWidth - w - 4);
-      y = tip.y + 6 + h > innerHeight - 4 ? tip.y - 36 - 6 - h : tip.y + 6;
+      x = tip.x - w / 2;
+      y = tip.y + 6 + h > a.y + a.h - 4 ? tip.y - 36 - 6 - h : tip.y + 6;
     }
-    el.style.transform = `translate(${x}px, ${y}px)`;
+    const p = fit(x, y, w, h, a, 4);
+    el.style.transform = `translate(${p.x}px, ${p.y}px)`;
     el.style.opacity = "1";
   });
   return (
@@ -206,11 +211,15 @@ function Tooltip({ tip, column }: { tip: NonNullable<Tip>; column: HTMLElement |
   );
 }
 
-/** Bottom centre, 40 from the edge, 340 × 58: an icon, a title, a line, an action on the right. */
-function ToastView({ toast }: { toast: Toast }) {
+/** Bottom centre of the monitor's work area, 40 from its edge, 340 × 58: an icon, a title, a line, an action on the right. */
+function ToastView({ toast, area }: { toast: Toast; area: Box }) {
   const err = toast.kind === "err";
   return (
-    <div key={toast.id} className="fixed bottom-10 left-1/2 h-[58px] w-[340px] -translate-x-1/2 animate-[toast-in_220ms_var(--ease-lux)] rounded-[14px] border border-l1 bg-ink0 shadow-panel">
+    <div
+      key={toast.id}
+      className="fixed h-[58px] w-[340px] -translate-x-1/2 animate-[toast-in_220ms_var(--ease-lux)] rounded-[14px] border border-l1 bg-ink0 shadow-panel"
+      style={{ left: area.x + area.w / 2, bottom: innerHeight - area.y - area.h + 40 }}
+    >
       <span className={`absolute left-[17px] ${err ? "top-4" : "top-[17px]"} text-paper`}>
         {err ? (
           <i className="grid h-3.5 w-3.5 place-items-center rounded-full border-[1.4px] border-signal text-[9px] leading-none font-bold text-signal not-italic">!</i>
@@ -247,18 +256,19 @@ function ToastView({ toast }: { toast: Toast }) {
   );
 }
 
-/** «Show»: the recognised text by the area's bottom-right corner, with «Copy». */
-function TextPop({ text, anchor }: { text: string; anchor: { x: number; y: number; w: number; h: number } }) {
+/** «Show»: the recognised text by the area's bottom-right corner, with «Copy», on the area's monitor. */
+function TextPop({ text, anchor, area }: { text: string; anchor: Box; area: Box }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const w = 360;
     const h = el.offsetHeight;
-    const x = Math.min(Math.max(anchor.x + anchor.w - w, 8), innerWidth - w - 8);
-    let y = anchor.y + anchor.h + 72;
-    if (y + h > innerHeight - 8) y = Math.min(Math.max(anchor.y + anchor.h - h - 76, 8), innerHeight - h - 8);
-    el.style.transform = `translate(${x}px, ${y}px)`;
+    const bottom = Math.min(anchor.y + anchor.h, area.y + area.h);
+    let y = bottom + 72;
+    if (y + h > area.y + area.h - 8) y = bottom - h - 76;
+    const p = fit(Math.min(anchor.x + anchor.w, area.x + area.w) - w, y, w, h, area);
+    el.style.transform = `translate(${p.x}px, ${p.y}px)`;
   });
   return (
     <div ref={ref} className="fixed top-0 left-0 flex w-[360px] flex-col gap-3 rounded-[14px] border border-l1 bg-ink0 p-3.5 shadow-panel">

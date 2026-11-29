@@ -7,9 +7,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { getLang, lines, missing, setLang, t, words } from "./i18n.ts";
 import { chip, keyName, record, type KeyLike } from "./keys.ts";
 import { COLORS, colorName, inkOn } from "./palette.ts";
-import { norm, placeBars } from "./layout.ts";
+import { norm, placeBars, screenAt, screenOf, type Box } from "./layout.ts";
 import { ICONS, iconBox } from "./icons.ts";
 import { Icon, Kc, KeyButton, Logo, Mouse, MouseHint } from "./ui.tsx";
+import type { View } from "../settings/api.ts";
+import { Tabs } from "../settings/parts.tsx";
+import { SettingsTab } from "../settings/SettingsTab.tsx";
+import { startTab, tabKey } from "../settings/tabs.ts";
 
 const press = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
 
@@ -54,6 +58,7 @@ describe("the palette", () => {
 
 describe("the overlay's geometry (Lightshot's layout)", () => {
   const screen = { w: 1920, h: 1080 };
+  const one = { x: 0, y: 0, ...screen };
   const row = { w: 330, h: 52 };
   const col = { w: 52, h: 380 };
   test("an area from two corners, inside the screen", () => {
@@ -61,12 +66,12 @@ describe("the overlay's geometry (Lightshot's layout)", () => {
     expect(norm(-20, -20, 3000, 2000, screen)).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
   });
   test("a free area: the row under its right edge, the column right of it, bottoms level", () => {
-    expect(placeBars({ x: 400, y: 300, w: 600, h: 400 }, row, col, screen)).toEqual({ row: { x: 670, y: 710 }, col: { x: 1010, y: 320 } });
+    expect(placeBars({ x: 400, y: 300, w: 600, h: 400 }, row, col, one)).toEqual({ row: { x: 670, y: 710 }, col: { x: 1010, y: 320 } });
   });
   test("no room: above, to the left, inside", () => {
-    expect(placeBars({ x: 400, y: 600, w: 600, h: 440 }, row, col, screen).row).toEqual({ x: 670, y: 538 });
-    expect(placeBars({ x: 1500, y: 300, w: 400, h: 400 }, row, col, screen).col.x).toBe(1438);
-    const full = placeBars({ x: 0, y: 0, w: 1920, h: 1080 }, row, col, screen);
+    expect(placeBars({ x: 400, y: 600, w: 600, h: 440 }, row, col, one).row).toEqual({ x: 670, y: 538 });
+    expect(placeBars({ x: 1500, y: 300, w: 400, h: 400 }, row, col, one).col.x).toBe(1438);
+    const full = placeBars({ x: 0, y: 0, w: 1920, h: 1080 }, row, col, one);
     expect(full.row).toEqual({ x: 1582, y: 1014 });
     expect(full.col.x).toBe(1854);
     expect(full.col.y + col.h).toBeLessThanOrEqual(full.row.y - 10);
@@ -79,10 +84,69 @@ describe("the overlay's geometry (Lightshot's layout)", () => {
     { x: 0, y: 1000, w: 1920, h: 80 },
     { x: 1700, y: 0, w: 220, h: 120 },
   ])("the panels stay on screen and apart for %o", (s) => {
-    const p = placeBars(s, row, col, screen);
+    const p = placeBars(s, row, col, one);
     expect([p.row.x >= 8, p.row.x + row.w <= 1912, p.col.y >= 8, p.col.y + col.h <= 1072]).toEqual([true, true, true, true]);
     const apart = p.col.x >= p.row.x + row.w || p.col.x + col.w <= p.row.x || p.col.y >= p.row.y + row.h || p.col.y + col.h <= p.row.y;
     expect(apart).toBe(true);
+  });
+});
+
+describe("two monitors, one above the other (the owner's desk)", () => {
+  // one overlay over both: a 2560 × 1440 on top, a 1920 × 1080 under it 313 px in, its taskbar 48 high;
+  // the frame's corners right and left of the lower monitor are empty
+  const view = { w: 2560, h: 2520 };
+  const top = { mon: { x: 0, y: 0, w: 2560, h: 1440 }, work: { x: 0, y: 0, w: 2560, h: 1440 } };
+  const low = { mon: { x: 313, y: 1440, w: 1920, h: 1080 }, work: { x: 313, y: 1440, w: 1920, h: 1032 } };
+  const screens = [top, low];
+  const row = { w: 330, h: 52 };
+  const col = { w: 52, h: 380 };
+  const inside = (p: { x: number; y: number }, s: { w: number; h: number }, a: Box): boolean => p.x >= a.x + 8 && p.y >= a.y + 8 && p.x + s.w <= a.x + a.w - 8 && p.y + s.h <= a.y + a.h - 8;
+
+  test("an area along the lower monitor's top edge keeps the tools on that monitor", () => {
+    const sel = { x: 700, y: 1450, w: 900, h: 120 };
+    const area = screenOf(sel, screens, view).work;
+    expect(area).toEqual(low.work);
+    const p = placeBars(sel, row, col, area);
+    expect([inside(p.row, row, low.work), inside(p.col, col, low.work)]).toEqual([true, true]);
+    expect(p.col.y).toBeGreaterThanOrEqual(1448);
+  });
+  test("by the lower monitor's right edge the column goes left, never into the empty corner", () => {
+    const sel = { x: 1900, y: 1600, w: 333, h: 300 };
+    const p = placeBars(sel, row, col, screenOf(sel, screens, view).work);
+    expect(p.col.x).toBe(1900 - 52 - 10);
+    expect([inside(p.row, row, low.work), inside(p.col, col, low.work)]).toEqual([true, true]);
+  });
+  test("an area across the seam belongs to the monitor with more of it", () => {
+    expect(screenOf({ x: 800, y: 1200, w: 600, h: 400 }, screens, view)).toBe(top);
+    expect(screenOf({ x: 800, y: 1350, w: 600, h: 400 }, screens, view)).toBe(low);
+    // the part on the lower monitor is what the panels go by
+    const p = placeBars({ x: 800, y: 1350, w: 600, h: 400 }, row, col, low.work);
+    expect(p.row).toEqual({ x: 1070, y: 1760 });
+  });
+  test("over the taskbar and in the empty corners: the nearest monitor", () => {
+    expect(screenOf({ x: 600, y: 2480, w: 200, h: 30 }, screens, view)).toBe(low);
+    expect(screenAt(2400, 2000, screens, view)).toBe(low);
+    expect(screenAt(100, 2400, screens, view)).toBe(low);
+    expect(screenAt(1000, 300, screens, view)).toBe(top);
+    expect(screenOf({ x: 2250, y: 2000, w: 100, h: 100 }, screens, view)).toBe(low);
+    expect(screenOf({ x: 2300, y: 1450, w: 200, h: 100 }, screens, view)).toBe(top);
+    expect(screenAt(5, 5, [], view).work).toEqual({ x: 0, y: 0, w: 2560, h: 2520 });
+  });
+  test("any area on either monitor: both panels whole on it and apart", () => {
+    for (const s of screens) {
+      const a = s.mon;
+      for (const fx of [0, 0.3, 0.7, 0.97])
+        for (const fy of [0, 0.3, 0.7, 0.97])
+          for (const [w, h] of [[20, 20], [400, 60], [a.w * 0.9, a.h * 0.9], [a.w, a.h]]) {
+            const sel = { x: a.x + fx * (a.w - w), y: a.y + fy * (a.h - h), w, h };
+            const work = screenOf(sel, screens, view).work;
+            expect(work).toBe(s.work);
+            const p = placeBars(sel, row, col, work);
+            expect([inside(p.row, row, work), inside(p.col, col, work)]).toEqual([true, true]);
+            const apart = p.col.x >= p.row.x + row.w || p.col.x + col.w <= p.row.x || p.col.y >= p.row.y + row.h || p.col.y + col.h <= p.row.y;
+            expect(apart).toBe(true);
+          }
+    }
   });
 });
 
@@ -151,5 +215,54 @@ describe("words", () => {
     setLang("de");
     expect(getLang()).toBe("en");
     expect(t("close")).toBe("Close");
+  });
+});
+
+describe("the settings window's tabs (as LuxMorph's)", () => {
+  const view = (patch: Partial<View["settings"]> = {}): View => ({
+    settings: { lang: "auto", keys: { area: "Ctrl+Shift+S", window: "", screen: "", ocr: "Ctrl+Alt+T" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "", apps_mode: "all", apps: [], ...patch },
+    lang: "ru",
+    version: "0.0.0",
+    dir_label: "",
+    dir_path: "",
+    file_example: "",
+    keys_ok: {},
+  });
+  const tab = (v: View): string => renderToStaticMarkup(<SettingsTab view={v} ocrLangs={[{ tag: "ru", name: "Русский" }]} change={async () => undefined} setError={() => undefined} error="" />);
+
+  test("Q and E: the first tab and the last, by the key's place", () => {
+    const k = (code: string, mods: Partial<KeyLike & { repeat: boolean }> = {}) => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...mods });
+    expect(tabKey(k("KeyQ"), false)).toBe("capture");
+    expect(tabKey(k("KeyE"), false)).toBe("settings");
+    expect(tabKey(k("KeyW"), false)).toBeNull();
+    expect([tabKey(k("KeyE", { ctrlKey: true }), false), tabKey(k("KeyE", { shiftKey: true }), false), tabKey(k("KeyE", { repeat: true }), false), tabKey(k("KeyE"), true)]).toEqual([null, null, null, null]);
+    expect([startTab("?tab=settings"), startTab(""), startTab("?tab=nope")]).toEqual(["settings", "capture", "capture"]);
+  });
+  test("the header: Q, both tabs, the current one marked, E", () => {
+    setLang("ru");
+    const html = renderToStaticMarkup(<Tabs tab="settings" setTab={() => undefined} lang="ru" />);
+    expect(html.indexOf("СНИМОК")).toBeLessThan(html.indexOf("НАСТРОЙКИ"));
+    expect(html).toMatch(/aria-current="page"[^>]*>НАСТРОЙКИ/);
+    expect(html.match(/class="kc"/g)?.length).toBe(2);
+  });
+  test("where the keys work: the list only when there is a rule", () => {
+    setLang("ru");
+    const all = tab(view());
+    expect(all).toContain("ГДЕ РАБОТАЮТ КЛАВИШИ");
+    expect(all).not.toContain("Добавить из открытых");
+    const except = tab(view({ apps_mode: "except", apps: ["photoshop.exe", "figma.exe"] }));
+    expect(except).toContain("photoshop.exe");
+    expect(except).toContain("«Сохранить как»");
+    expect(except.match(/aria-label="Убрать /g)?.length).toBe(2);
+    const empty = tab(view({ apps_mode: "only" }));
+    expect(empty).toContain("Список пуст");
+    expect(empty).toContain("Выбрать .exe");
+  });
+  test("Windows, text recognition, about, in English too", () => {
+    setLang("en");
+    const html = tab(view({ autostart: true, ocr_lang: "de-DE" }));
+    for (const w of ["SYSTEM", "TEXT RECOGNITION", "ABOUT", "github.com/timaTyannn/LuxShot", "WHERE THE KEYS WORK"]) expect(html).toContain(w);
+    expect(html).toContain('value="de-DE"');
+    setLang("ru");
   });
 });

@@ -8,6 +8,7 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apps;
 mod clipboard;
 mod hotkeys;
 mod i18n;
@@ -56,6 +57,9 @@ fn main() {
             settings_keys_pause,
             settings_take,
             settings_quit,
+            open_source,
+            apps_running,
+            apps_pick_exe,
             ocr_languages,
             shot_state,
             shot_show,
@@ -93,6 +97,14 @@ fn main() {
             let s = store.get();
             tray::create(&handle)?;
             handle.state::<Hotkeys>().apply(&handle, &s.keys);
+            // «Programs»: the keys follow the window in front (checked on the main thread, where the
+            // keys are registered)
+            front_changed(&handle);
+            let watcher = handle.clone();
+            apps::watch(move || {
+                let app = watcher.clone();
+                let _ = watcher.run_on_main_thread(move || front_changed(&app));
+            });
             // the Run key follows the setting (the exe may have moved since)
             if s.autostart
                 && let Err(err) = win::set_autostart(true)
@@ -143,7 +155,7 @@ pub fn open_settings<R: Runtime>(app: &AppHandle<R>) {
     }
     let built = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
         .title("LuxShot")
-        .inner_size(1040.0, 660.0)
+        .inner_size(1040.0, 680.0)
         .resizable(false)
         .maximizable(false)
         .decorations(false)
@@ -213,11 +225,22 @@ fn apply<R: Runtime>(app: &AppHandle<R>, new: Settings) -> Result<(), String> {
     if new.keys != old.keys {
         app.state::<Hotkeys>().apply(app, &new.keys);
     }
+    if new.apps_mode != old.apps_mode || new.apps != old.apps {
+        front_changed(app);
+    }
     if new.lang != old.lang {
         i18n::set(i18n::Lang::resolve(&new.lang));
         tray::relabel(app);
     }
     Ok(())
+}
+
+/// Another window came to the front (or the «Programs» rule changed): our keys are held while a program
+/// they must not work in is in front.
+fn front_changed<R: Runtime>(app: &AppHandle<R>) {
+    let s = app.state::<Store>().get();
+    let held = apps::rule_on(&s.apps_mode) && !apps::works_in(&s.apps_mode, &s.apps, &apps::front());
+    app.state::<Hotkeys>().hold(app, held, &s.keys);
 }
 
 #[tauri::command]
@@ -287,10 +310,45 @@ fn settings_take(app: AppHandle, mode: String) {
     });
 }
 
+/// «Source code» on the settings tab: the repository, in the default browser.
+#[tauri::command]
+fn open_source() -> Result<(), String> {
+    win::open_url(env!("CARGO_PKG_REPOSITORY"))
+}
+
 #[tauri::command]
 fn settings_quit(app: AppHandle) {
     log::info!("quit from the settings");
     app.exit(0);
+}
+
+/// «Add» in «Programs»: the programs with a window open now (not LuxShot).
+#[tauri::command]
+async fn apps_running() -> Vec<apps::Running> {
+    tauri::async_runtime::spawn_blocking(apps::running).await.unwrap_or_default()
+}
+
+/// «Choose .exe…»: Windows' open dialog for a program; its exe name, or `None` if cancelled.
+#[tauri::command]
+async fn apps_pick_exe(app: AppHandle, window: WebviewWindow) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        let owner = window.hwnd().ok().map(|h| h.0 as isize);
+        let label = i18n::t("Программы", "Programs");
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let owner = owner.map(|h| windows::Win32::Foundation::HWND(h as *mut _));
+            let _ = tx.send(win::pick_exe(owner, label));
+        })
+        .map_err(|e| e.to_string())?;
+        let picked = tauri::async_runtime::spawn_blocking(move || rx.recv()).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())??;
+        Ok(picked.as_deref().and_then(apps::exe_name))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, window);
+        Err("Windows only".into())
+    }
 }
 
 #[tauri::command]
@@ -455,6 +513,19 @@ mod tests {
         hk.pause(h, false, &keys);
         assert!(!hk.is_paused());
         assert_eq!(hk.status().get("area"), Some(&true), "registered again");
+        // a program the keys must not work in comes to the front, then leaves
+        let shortcut: tauri_plugin_global_shortcut::Shortcut = keys.area.parse().unwrap();
+        use tauri_plugin_global_shortcut::GlobalShortcutExt;
+        assert!(h.global_shortcut().is_registered(shortcut));
+        hk.hold(h, true, &keys);
+        assert!(hk.is_held() && !h.global_shortcut().is_registered(shortcut), "let go: the press reaches that program");
+        assert_eq!(hk.status().get("area"), Some(&true), "the settings still show the key as ours");
+        hk.pause(h, false, &keys);
+        assert!(!h.global_shortcut().is_registered(shortcut), "stays let go while that program is in front");
+        hk.hold(h, false, &keys);
+        assert!(!hk.is_held() && h.global_shortcut().is_registered(shortcut), "taken back");
+        hk.hold(h, false, &keys);
+        assert!(h.global_shortcut().is_registered(shortcut), "a second «left» changes nothing");
         hk.apply(h, &settings::Keys { area: String::new(), window: String::new(), screen: String::new(), ocr: String::new() });
         assert!(hk.status().is_empty(), "everything let go");
         let _ = std::fs::remove_dir_all(&dir);

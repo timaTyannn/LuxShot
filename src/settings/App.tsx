@@ -1,8 +1,9 @@
 /**
- * The settings window (React + Tailwind). Left: the four ways to take a screenshot, each with its global
- * key, and «System». Right: what happens after a capture, the file format, the mark-up colour, the
- * folder, and the main button. The look follows Lux's hub: square corners, ink and paper, LUX/Button
- * keys, the light from above.
+ * The settings window (React + Tailwind), two tabs in the header as LuxMorph's (Q, E). «Capture»: on
+ * the left the four ways to take a screenshot, each with its global key; on the right what happens after
+ * a capture, the file format, the mark-up colour, the folder, and the main button. «Settings»
+ * (SettingsTab.tsx): where the keys work, Windows and the language, text recognition, about. The look
+ * follows Lux's hub: square corners, ink and paper, LUX/Button keys, the light from above.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -13,6 +14,9 @@ import { COLORS, colorName } from "../common/palette.ts";
 import { mountGlow } from "../common/glow.ts";
 import { Icon, Kc, KeyButton, Logo } from "../common/ui.tsx";
 import { call, tauri, type OcrLang, type Role, type View } from "./api.ts";
+import { Check, Label, LinkButton, Section, Tabs, WinButton } from "./parts.tsx";
+import { SettingsTab } from "./SettingsTab.tsx";
+import { startTab, tabKey, type Tab } from "./tabs.ts";
 
 const MODES: Array<{ role: Role; icon: string; title: Key; line: Key; take: Key }> = [
   { role: "area", icon: "modeArea", title: "modeArea", line: "modeAreaLine", take: "takeArea" },
@@ -30,9 +34,11 @@ export function App() {
   const [selected, setSelected] = useState<Role>("area");
   const [listening, setListening] = useState<Listening>(null);
   const [error, setError] = useState("");
+  // a page opened in a plain browser may start on `?tab=settings` (to look at it)
+  const [tab, setTab] = useState<Tab>(() => (tauri ? "capture" : startTab(location.search)));
   // the key handlers are registered once and read the latest state from here
-  const live = useRef({ view, selected, listening });
-  live.current = { view, selected, listening };
+  const live = useRef({ view, selected, listening, tab });
+  live.current = { view, selected, listening, tab };
 
   const show = useCallback((v: View | null) => {
     if (!v) return;
@@ -93,7 +99,8 @@ export function App() {
     [change, stopListening],
   );
 
-  // the keyboard: recording a key, or ↑ ↓ 1–4 to choose, Enter to take, Esc to hide
+  // the keyboard: recording a key; Q and E for the tabs; on «Capture» ↑ ↓ 1–4 to choose, Enter to take,
+  // Esc to hide; on «Settings» Esc goes back
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const { view: v, selected: sel, listening: rec } = live.current;
@@ -117,6 +124,20 @@ export function App() {
         return;
       }
       if ((e.target as HTMLElement)?.tagName === "SELECT") return;
+      // Q and E step through the tabs, as in the hub and LuxMorph (by the key's place, so Й and У too)
+      const next = tabKey(e, !!(e.target as HTMLElement)?.closest("input, select, textarea"));
+      if (next) {
+        e.preventDefault();
+        setTab(next);
+        return;
+      }
+      if (live.current.tab === "settings") {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setTab("capture");
+        }
+        return;
+      }
       const i = MODES.findIndex((m) => m.role === sel);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -171,167 +192,131 @@ export function App() {
           <Logo />
           <span data-tauri-drag-region>LUXSHOT</span>
         </div>
+        <Tabs tab={tab} setTab={setTab} lang={view.lang} />
         <div className="flex">
           <WinButton title={t("minimize")} icon="minus" onClick={() => tauri && void getCurrentWindow().minimize()} />
           <WinButton title={t("hideToTray")} icon="close" onClick={() => tauri && void getCurrentWindow().close()} />
         </div>
       </header>
 
-      <main className="flex min-h-0 flex-1 gap-8 pt-6 pr-7 pb-[18px] pl-9">
-        <section className="flex min-w-0 flex-1 flex-col">
-          <h1 className="m-0 text-[28px] leading-[34px] font-semibold tracking-[-0.01em]">
-            LuxShot <span className="font-normal text-ash">{t("subtitle")}</span>
-          </h1>
-          <p className="mt-1.5 mb-5 max-w-[520px] text-[13px] leading-[19px] text-ash">{t("lead")}</p>
-          <Label className="border-b border-l1 pb-2.5">{t("howTo")}</Label>
-          <div>
-            {MODES.map((m, i) => (
-              <ModeRow
-                key={m.role}
-                index={i}
-                mode={m}
-                view={view}
-                selected={selected === m.role}
-                listening={listening?.role === m.role ? listening : null}
-                onSelect={() => setSelected(m.role)}
-                onTake={takeNow}
-                onEditKey={() => void startListening(m.role)}
-              />
-            ))}
-          </div>
-
-          <div className="mt-[22px]">
-            <Label>{t("system")}</Label>
-            <div className="flex min-h-[34px] items-center gap-5">
-              <Check checked={s.autostart} label={t("autostart")} onChange={(v) => void change({ autostart: v })} />
-            </div>
-            <div className="flex min-h-[34px] items-center gap-5">
-              <Field label={t("language")}>
-                <div className="flex border border-l2">
-                  {[
-                    ["auto", t("langAuto")],
-                    ["ru", "Русский"],
-                    ["en", "English"],
-                  ].map(([value, text], i) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => void change({ lang: value })}
-                      className={`h-[26px] px-2.5 text-[12px] whitespace-nowrap ${i ? "border-l border-l2" : ""} ${s.lang === value ? "bg-paper text-ink0" : "text-ash hover:text-paper"}`}
-                    >
-                      {text}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-              <Field label={t("ocrLang")}>
-                <select
-                  value={s.ocr_lang}
-                  onChange={(e) => void change({ ocr_lang: e.target.value })}
-                  className="h-7 max-w-[160px] cursor-pointer border border-l2 bg-ink1 px-2 text-[12px] text-paper outline-none hover:border-ash focus-visible:border-ash"
-                >
-                  <option value="">{t("ocrAuto")}</option>
-                  {ocrLangs.map((l) => (
-                    <option key={l.tag} value={l.tag}>
-                      {l.name}
-                    </option>
-                  ))}
-                  {s.ocr_lang && !ocrLangs.some((l) => l.tag === s.ocr_lang) ? <option value={s.ocr_lang}>{s.ocr_lang}</option> : null}
-                  {!ocrLangs.length && tauri ? (
-                    <option value="" disabled>
-                      {t("ocrNoPacks")}
-                    </option>
-                  ) : null}
-                </select>
-              </Field>
-            </div>
-          </div>
-        </section>
-
-        <aside className="flex w-[380px] flex-none flex-col border border-l1 bg-ink0/85 px-[22px] pt-[18px] pb-4">
-          <Section first>
-            <Label>{t("after")}</Label>
-            {(
-              [
-                ["panel", t("afterPanel")],
-                ["copy", t("afterCopy")],
-                ["save", t("afterSave")],
-              ] as const
-            ).map(([value, text]) => (
-              <Check key={value} checked={s.after === value} label={text} onChange={() => void change({ after: value })} />
-            ))}
-          </Section>
-
-          <Section>
-            <Label>{t("format")}</Label>
-            <div className="flex items-center gap-2">
-              {["png", "jpg", "webp"].map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => void change({ format: f })}
-                  className={`h-8 w-16 border font-mono text-[11px] font-semibold tracking-[0.08em] transition-colors ${s.format === f ? "border-paper bg-paper text-ink0" : "border-l2 text-ash hover:border-ash hover:text-paper"}`}
-                >
-                  {f.toUpperCase()}
-                </button>
-              ))}
-            </div>
-            <div className="mt-2 text-[12px] text-ash">{t("formatLine")}</div>
-          </Section>
-
-          <Section>
-            <Label>{t("color")}</Label>
-            <div className="flex items-center gap-2">
-              {COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  title={colorName(c, view.lang)}
-                  aria-label={colorName(c, view.lang)}
-                  onClick={() => void change({ color: c })}
-                  className={`h-5 w-5 p-0 ${s.color === c ? "outline-[1.5px] outline-offset-2 outline-paper outline-solid" : ""}`}
-                  style={{ background: c, boxShadow: c === "#0B0B0B" ? "inset 0 0 0 1px var(--color-l2)" : "inset 0 0 0 1px rgba(237, 232, 225, 0.15)" }}
+      {tab === "settings" ? (
+        <SettingsTab view={view} ocrLangs={ocrLangs} change={change} setError={setError} error={error} />
+      ) : (
+        <main className="flex min-h-0 flex-1 gap-8 pt-6 pr-7 pb-[18px] pl-9">
+          <section className="flex min-w-0 flex-1 flex-col">
+            <h1 className="m-0 text-[28px] leading-[34px] font-semibold tracking-[-0.01em]">
+              LuxShot <span className="font-normal text-ash">{t("subtitle")}</span>
+            </h1>
+            <p className="mt-1.5 mb-5 max-w-[520px] text-[13px] leading-[19px] text-ash">{t("lead")}</p>
+            <Label className="border-b border-l1 pb-2.5">{t("howTo")}</Label>
+            <div>
+              {MODES.map((m, i) => (
+                <ModeRow
+                  key={m.role}
+                  index={i}
+                  mode={m}
+                  view={view}
+                  selected={selected === m.role}
+                  listening={listening?.role === m.role ? listening : null}
+                  onSelect={() => setSelected(m.role)}
+                  onTake={takeNow}
+                  onEditKey={() => void startListening(m.role)}
                 />
               ))}
             </div>
-            <div className="mt-2 text-[12px] text-ash">{t("colorLine")}</div>
-          </Section>
+          </section>
 
-          <Section>
-            <Label>{t("folder")}</Label>
-            <div className="flex min-h-[30px] items-center justify-between gap-3">
-              <span className="flex min-w-0 items-center gap-2 text-[13px]" title={view.dir_path}>
-                <Icon name="folder" className="text-ash" />
-                <span className="truncate">{view.dir_label}</span>
-              </span>
-              <span className="flex flex-none gap-3.5">
-                {s.dir ? <LinkButton onClick={() => void change({ dir: "" })}>{t("folderReset")}</LinkButton> : null}
-                <LinkButton onClick={() => void call("settings_open_folder").catch((e) => setError(String(e)))}>{t("folderOpen")}</LinkButton>
-                <LinkButton onClick={() => void pickFolder()}>{t("folderChange")}</LinkButton>
-              </span>
-            </div>
-            <div className="mt-1 truncate text-[12px] text-ash" title={t("fileName", view.file_example)}>
-              {t("fileName", view.file_example)}
-            </div>
-          </Section>
+          <aside className="flex w-[380px] flex-none flex-col border border-l1 bg-ink0/85 px-[22px] pt-[18px] pb-4">
+            <Section first>
+              <Label>{t("after")}</Label>
+              {(
+                [
+                  ["panel", t("afterPanel")],
+                  ["copy", t("afterCopy")],
+                  ["save", t("afterSave")],
+                ] as const
+              ).map(([value, text]) => (
+                <Check key={value} checked={s.after === value} label={text} onChange={() => void change({ after: value })} />
+              ))}
+            </Section>
 
-          <div className="flex-1" />
-          <button
-            type="button"
-            onClick={takeNow}
-            className="flex h-12 flex-none items-center justify-center gap-3 bg-paper text-[15px] font-medium text-ink0 transition-[background,transform] duration-150 hover:bg-[#f6f2ec] active:scale-[0.99]"
-          >
-            <Kc label="ENTER" variant="ink" />
-            <span>{t(take.take)}</span>
-          </button>
-          <p className={`mt-2.5 mb-0 text-[12px] ${error ? "text-signal" : "text-ash"}`}>{error || t("takeLine")}</p>
-        </aside>
-      </main>
+            <Section>
+              <Label>{t("format")}</Label>
+              <div className="flex items-center gap-2">
+                {["png", "jpg", "webp"].map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => void change({ format: f })}
+                    className={`h-8 w-16 border font-mono text-[11px] font-semibold tracking-[0.08em] transition-colors ${s.format === f ? "border-paper bg-paper text-ink0" : "border-l2 text-ash hover:border-ash hover:text-paper"}`}
+                  >
+                    {f.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2 text-[12px] text-ash">{t("formatLine")}</div>
+            </Section>
+
+            <Section>
+              <Label>{t("color")}</Label>
+              <div className="flex items-center gap-2">
+                {COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    title={colorName(c, view.lang)}
+                    aria-label={colorName(c, view.lang)}
+                    onClick={() => void change({ color: c })}
+                    className={`h-5 w-5 p-0 ${s.color === c ? "outline-[1.5px] outline-offset-2 outline-paper outline-solid" : ""}`}
+                    style={{ background: c, boxShadow: c === "#0B0B0B" ? "inset 0 0 0 1px var(--color-l2)" : "inset 0 0 0 1px rgba(237, 232, 225, 0.15)" }}
+                  />
+                ))}
+              </div>
+              <div className="mt-2 text-[12px] text-ash">{t("colorLine")}</div>
+            </Section>
+
+            <Section>
+              <Label>{t("folder")}</Label>
+              <div className="flex min-h-[30px] items-center justify-between gap-3">
+                <span className="flex min-w-0 items-center gap-2 text-[13px]" title={view.dir_path}>
+                  <Icon name="folder" className="text-ash" />
+                  <span className="truncate">{view.dir_label}</span>
+                </span>
+                <span className="flex flex-none gap-3.5">
+                  {s.dir ? <LinkButton onClick={() => void change({ dir: "" })}>{t("folderReset")}</LinkButton> : null}
+                  <LinkButton onClick={() => void call("settings_open_folder").catch((e) => setError(String(e)))}>{t("folderOpen")}</LinkButton>
+                  <LinkButton onClick={() => void pickFolder()}>{t("folderChange")}</LinkButton>
+                </span>
+              </div>
+              <div className="mt-1 truncate text-[12px] text-ash" title={t("fileName", view.file_example)}>
+                {t("fileName", view.file_example)}
+              </div>
+            </Section>
+
+            <div className="flex-1" />
+            <button
+              type="button"
+              onClick={takeNow}
+              className="flex h-12 flex-none items-center justify-center gap-3 bg-paper text-[15px] font-medium text-ink0 transition-[background,transform] duration-150 hover:bg-[#f6f2ec] active:scale-[0.99]"
+            >
+              <Kc label="ENTER" variant="ink" />
+              <span>{t(take.take)}</span>
+            </button>
+            <p className={`mt-2.5 mb-0 text-[12px] ${error ? "text-signal" : "text-ash"}`}>{error || t("takeLine")}</p>
+          </aside>
+        </main>
+      )}
 
       <footer className="flex h-10 flex-none items-center gap-[22px] border-t border-l1 pr-7 pl-9">
-        <KeyButton keys={["↑", "↓"]} label={t("footSelect")} />
-        <KeyButton keys={["ENTER"]} label={t("footTake")} />
-        <KeyButton keys={["ESC"]} label={t("footHide")} />
+        {tab === "capture" ? (
+          <>
+            <KeyButton keys={["↑", "↓"]} label={t("footSelect")} />
+            <KeyButton keys={["ENTER"]} label={t("footTake")} />
+            <KeyButton keys={["ESC"]} label={t("footHide")} />
+          </>
+        ) : (
+          <KeyButton keys={["ESC"]} label={t("footBack")} />
+        )}
         <span className="flex-1" />
         <span className="font-mono text-[11px] text-l2">v{view.version}</span>
         <LinkButton onClick={() => void call("settings_quit")}>{t("quit")}</LinkButton>
@@ -383,53 +368,5 @@ function ModeRow(props: {
         <Kc label={String(index + 1)} />
       </span>
     </div>
-  );
-}
-
-function Label({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`mb-2.5 text-[10px] font-medium tracking-[0.14em] text-ash ${className}`}>{children}</div>;
-}
-
-function Section({ children, first = false }: { children: ReactNode; first?: boolean }) {
-  return <div className={first ? "pb-3.5" : "border-t border-l1 py-3.5"}>{children}</div>;
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <span className="flex items-center gap-3">
-      <span className="text-[12px] whitespace-nowrap text-ash">{label}</span>
-      {children}
-    </span>
-  );
-}
-
-/** A square box: a radio or a checkbox, as the hub's (14, with a 6 square inside when on). */
-function Check({ checked, label, onChange }: { checked: boolean; label: string; onChange: (v: boolean) => void }) {
-  return (
-    <label className="group flex h-[26px] cursor-pointer items-center gap-2.5 text-[13px]">
-      <input type="checkbox" className="peer sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span
-        className={`relative h-3.5 w-3.5 flex-none border peer-focus-visible:outline peer-focus-visible:outline-1 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-paper ${checked ? "border-paper" : "border-l2 group-hover:border-ash"}`}
-      >
-        {checked ? <span className="absolute inset-[3px] bg-paper" /> : null}
-      </span>
-      {label}
-    </label>
-  );
-}
-
-function LinkButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="p-0 text-[12px] whitespace-nowrap text-ash transition-colors hover:text-paper">
-      {children}
-    </button>
-  );
-}
-
-function WinButton({ title, icon, onClick }: { title: string; icon: string; onClick: () => void }) {
-  return (
-    <button type="button" title={title} aria-label={title} onClick={onClick} className="grid h-10 w-11 place-items-center text-ash transition-colors hover:bg-ink2 hover:text-paper">
-      <Icon name={icon} />
-    </button>
   );
 }

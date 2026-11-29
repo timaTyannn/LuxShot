@@ -8,6 +8,8 @@
  * The frame may hold several monitors (all with the same scale share one overlay window): `monitors`
  * are their rectangles in the frame. A click outside any window takes the monitor under it, F the
  * monitor under the cursor, Shift+F all of them. An area may cross from one monitor to the next.
+ * Nothing floats across a seam or into the frame's empty corners: the panels, the toast and the text
+ * stay on the selection's monitor (inside its work area), the magnifier and the hints on the cursor's.
  *
  * Coordinates: the canvas works in CSS px; the frame is in physical px (× `scale`). The behaviour
  * follows Snow Shot (GPL-3); none of its code or look.
@@ -16,7 +18,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { setLang, t, lines, words } from "../common/i18n.ts";
 import { COLORS, inkOn } from "../common/palette.ts";
-import { clamp, norm as normIn, type Box } from "../common/layout.ts";
+import { clamp, norm as normIn, screenAt as screenAtIn, screenOf as screenOfIn, type Box, type Screen } from "../common/layout.ts";
 
 export interface WinRect {
   x: number;
@@ -36,6 +38,8 @@ export interface ShotInfo {
   windows: WinRect[];
   /** The monitors in this frame, in its physical px. */
   monitors: WinRect[];
+  /** Each monitor's work area (without the taskbar), in the same order. */
+  work?: WinRect[];
   /** Where the cursor was at the key press, when it was over this frame. */
   cursor: [number, number] | null;
   /** `panel` | `copy` | `save` */
@@ -247,8 +251,10 @@ export class Engine {
       { x: 0, y: 0, w: split, h },
       { x: split, y: Math.round(h * 0.12), w: w - split, h: h - Math.round(h * 0.12) },
     ];
+    // a taskbar on the left monitor
+    const work = [{ ...monitors[0], h: h - 48 }, monitors[1]];
     const lang = navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
-    this.shot = { n: 0, group: 0, mode: "area", w, h, scale: 1, windows: wins, monitors, cursor: null, after: "panel", color: COLORS[0], format: "png", lang };
+    this.shot = { n: 0, group: 0, mode: "area", w, h, scale: 1, windows: wins, monitors, work, cursor: null, after: "panel", color: COLORS[0], format: "png", lang };
     setLang(lang);
     this.set({ multi: true, lang });
     const im = new Image();
@@ -360,8 +366,10 @@ export class Engine {
     }
     const k = this.k();
     chip.innerHTML = `<b>${Math.round(box.w / k)}</b><i>×</i><b>${Math.round(box.h / k)}</b>`;
-    chip.style.left = `${Math.max(0, box.x)}px`;
-    chip.style.top = `${box.y >= 34 ? box.y - 34 : box.y + 8}px`;
+    // above the box's corner on the box's own monitor; at that monitor's top, inside the box
+    const mon = this.screenOf(box).mon;
+    chip.style.left = `${Math.max(mon.x, box.x)}px`;
+    chip.style.top = `${box.y - 34 >= mon.y ? box.y - 34 : Math.max(mon.y, box.y) + 8}px`;
     chip.style.opacity = "1";
   }
 
@@ -399,17 +407,24 @@ export class Engine {
     const hex = `#${[d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
     el.loupe.dataset.hex = hex;
     el.loupeInfo.innerHTML = `<span class="flex items-center gap-1.5"><i class="h-3.5 w-3.5 rounded shadow-[inset_0_0_0_1px_rgba(237,232,225,0.2)]" style="background:${hex}"></i><b class="font-mono text-[11px] font-normal tracking-[0.04em]">${hex}</b></span><span class="font-mono text-[10px] tracking-[0.04em] text-ash">${px}&nbsp;&nbsp;${py}</span>`;
-    // right-bottom of the cursor by 22; over the edge it moves to the other side
-    const lx = this.mouse.x + 22 + 132 > innerWidth ? this.mouse.x - 22 - 132 : this.mouse.x + 22;
-    const ly = this.mouse.y + 22 + 168 > innerHeight ? this.mouse.y - 22 - 168 : this.mouse.y + 22;
+    // right-bottom of the cursor by 22; over its monitor's edge it moves to the other side
+    const a = this.screenAtCursor().work;
+    const lx = this.mouse.x + 22 + 132 > a.x + a.w ? this.mouse.x - 22 - 132 : this.mouse.x + 22;
+    const ly = this.mouse.y + 22 + 168 > a.y + a.h ? this.mouse.y - 22 - 168 : this.mouse.y + 22;
     el.loupe.style.transform = `translate(${lx}px, ${ly}px)`;
   }
 
-  /** The hints at the bottom while choosing; they step aside when the cursor (with its magnifier) comes near. */
+  /**
+   * The hints at the bottom of the cursor's monitor while choosing (120 from its bottom, as on one
+   * screen); they step aside when the cursor (with its magnifier) comes near.
+   */
   private paintHints(): void {
     const hints = this.el?.hints;
     if (!hints) return;
     const on = this.ui.phase === "pick" && this.img !== null && !this.drag;
+    const mon = this.screenAtCursor().mon;
+    hints.style.left = `${mon.x + mon.w / 2}px`;
+    hints.style.bottom = `${innerHeight - mon.y - mon.h + 120}px`;
     const r = hints.getBoundingClientRect();
     const near = this.mouse.y > r.top - 200 && this.mouse.x > r.left - 160 && this.mouse.x < r.right + 160;
     hints.style.opacity = on && !near ? "1" : "0";
@@ -673,6 +688,27 @@ export class Engine {
   private whole(): Sel {
     return { x: 0, y: 0, w: innerWidth, h: innerHeight };
   }
+
+  /** The monitors in CSS px, each with its work area. */
+  private screens(): Screen[] {
+    const s = this.shot;
+    if (!s) return [];
+    const work = s.work?.length === s.monitors.length ? s.work : s.monitors;
+    return s.monitors.map((m, i) => ({ mon: this.toCss(m)!, work: this.toCss(work[i])! }));
+  }
+
+  /** The monitor that holds most of `box` (the panels stay inside its work area). */
+  screenOf = (box: Box): Screen => screenOfIn(box, this.screens(), { w: innerWidth, h: innerHeight });
+
+  /** The monitor under the cursor; before the mouse is known, the first one. */
+  private screenAtCursor(): Screen {
+    const all = this.screens();
+    if (this.mouse.x < 0 && all.length) return all[0];
+    return screenAtIn(this.mouse.x, this.mouse.y, all, { w: innerWidth, h: innerHeight });
+  }
+
+  /** Where a toast goes: the selection's monitor, else the cursor's. */
+  toastScreen = (): Screen => (this.ui.sel ? this.screenOf(this.ui.sel) : this.screenAtCursor());
 
   private inside(r: WinRect, x: number, y: number): boolean {
     const z = this.k();

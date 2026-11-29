@@ -119,6 +119,40 @@ pub fn pick_folder(owner: Option<windows::Win32::Foundation::HWND>, start: &Path
     }
 }
 
+/// Windows' open dialog for one program (`*.exe`), starting in «Program Files». `None` = cancelled.
+#[cfg(windows)]
+pub fn pick_exe(owner: Option<windows::Win32::Foundation::HWND>, type_label: &str) -> Result<Option<String>, String> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH};
+    use windows::core::{HSTRING, PCWSTR};
+    let label = HSTRING::from(type_label);
+    let spec = HSTRING::from("*.exe");
+    let start = std::env::var_os("ProgramFiles").map(PathBuf::from).filter(|p| p.is_dir());
+    // SAFETY: COM on the UI thread (an STA); the strings outlive the calls that read them; the dialog is
+    // modal to `owner`.
+    unsafe {
+        let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
+        let opts = dlg.GetOptions().map_err(|e| e.to_string())?;
+        dlg.SetOptions(opts | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM).map_err(|e| e.to_string())?;
+        let filter = [COMDLG_FILTERSPEC { pszName: PCWSTR(label.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }];
+        let _ = dlg.SetFileTypes(&filter);
+        if let Some(start) = start
+            && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(start.as_os_str()), None)
+        {
+            let _ = dlg.SetFolder(&item);
+        }
+        if dlg.Show(owner).is_err() {
+            return Ok(None);
+        }
+        let item = dlg.GetResult().map_err(|e| e.to_string())?;
+        let p = item.GetDisplayName(SIGDN_FILESYSPATH).map_err(|e| e.to_string())?;
+        let out = p.to_string().map_err(|e| e.to_string())?;
+        windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+        Ok(Some(out))
+    }
+}
+
 /// Windows' «Save as» for one file type (`ext` without the dot). `None` = cancelled.
 #[cfg(windows)]
 pub fn save_dialog(dir: &Path, name: &str, ext: &str, type_label: &str) -> Result<Option<PathBuf>, String> {
@@ -163,6 +197,23 @@ pub fn open_folder(path: &Path) -> Result<(), String> {
         // SAFETY: a plain call with owned strings; > 32 means success.
         let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(path.as_os_str()), None, None, SW_SHOWNORMAL) };
         if r.0 as isize > 32 { Ok(()) } else { Err(crate::i18n::t("Папка не открылась", "Could not open the folder").to_owned()) }
+    }
+    #[cfg(not(windows))]
+    Err("Windows only".into())
+}
+
+/// A web page in the default browser; only `https://` addresses.
+pub fn open_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!("not a web address: {url}"));
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        use windows::core::{HSTRING, w};
+        // SAFETY: a plain call with owned strings; > 32 means success.
+        let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
+        if r.0 as isize > 32 { Ok(()) } else { Err(crate::i18n::t("Страница не открылась", "Could not open the page").to_owned()) }
     }
     #[cfg(not(windows))]
     Err("Windows only".into())
@@ -311,5 +362,14 @@ mod tests {
     #[test]
     fn autostart_runs_quietly() {
         assert_eq!(autostart_command(Path::new("C:\\Apps\\LuxShot.exe")), "\"C:\\Apps\\LuxShot.exe\" --autostart");
+    }
+
+    #[test]
+    fn only_web_pages_open() {
+        // refused before anything is started: nothing opens on screen
+        for bad in ["file:///C:/Windows/notepad.exe", "C:\\Windows\\notepad.exe", "http://example.com", "https://a b", "https://x\n"] {
+            assert!(open_url(bad).is_err(), "{bad}");
+        }
+        assert!(env!("CARGO_PKG_REPOSITORY").starts_with("https://github.com/"), "the repository is a web page");
     }
 }

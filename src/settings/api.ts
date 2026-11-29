@@ -15,6 +15,10 @@ export interface Settings {
   dir: string;
   autostart: boolean;
   ocr_lang: string;
+  /** Where the global keys work: everywhere, everywhere except `apps`, only in `apps`. */
+  apps_mode: "all" | "except" | "only";
+  /** Programs by exe name, lower case. */
+  apps: string[];
 }
 
 export interface View {
@@ -25,6 +29,12 @@ export interface View {
   dir_path: string;
   file_example: string;
   keys_ok: Partial<Record<Role, boolean>>;
+}
+
+/** A program with a window open now (for «Add»). */
+export interface RunningApp {
+  exe: string;
+  title: string;
 }
 
 export interface OcrLang {
@@ -38,10 +48,10 @@ export function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T>
   return tauri ? invoke<T>(cmd, args) : demoCall<T>(cmd, args);
 }
 
-const browserLang = (): string => (navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en");
+const browserLang = (): string => ((globalThis.navigator?.language ?? "en").toLowerCase().startsWith("ru") ? "ru" : "en");
 
 let demo: View = {
-  settings: { lang: "auto", keys: { area: "Ctrl+Shift+S", window: "", screen: "Ctrl+Alt+Q", ocr: "Ctrl+Alt+T" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "" },
+  settings: { lang: "auto", keys: { area: "Ctrl+Shift+S", window: "", screen: "Ctrl+Alt+Q", ocr: "Ctrl+Alt+T" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "", apps_mode: "except", apps: ["photoshop.exe", "figma.exe"] },
   lang: browserLang(),
   version: "0.2.0",
   dir_label: "",
@@ -58,6 +68,14 @@ function demoCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   }
   if (cmd === "ocr_languages") return Promise.resolve([{ tag: "en-US", name: "English (United States)" }, { tag: "ru", name: "Русский" }] as T);
   if (cmd === "settings_keys_pause") return Promise.resolve(demo.keys_ok as T);
+  if (cmd === "apps_running")
+    return Promise.resolve([
+      { exe: "figma.exe", title: "Figma" },
+      { exe: "photoshop.exe", title: "Adobe Photoshop 2026" },
+      { exe: "telegram.exe", title: "Telegram" },
+      { exe: "winword.exe", title: "Отчёт по практике - Word" },
+    ] as T);
+  if (cmd === "apps_pick_exe") return Promise.resolve("obs64.exe" as T);
   if (cmd === "settings_get" || cmd === "settings_set") {
     const ru = demo.lang === "ru";
     demo.dir_label = ru ? "Изображения\\LuxShot" : "Pictures\\LuxShot";

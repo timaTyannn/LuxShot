@@ -41,6 +41,11 @@ pub struct Settings {
     pub autostart: bool,
     /// A Windows OCR language tag (`ru`, `en-US`); empty = the languages of the Windows profile.
     pub ocr_lang: String,
+    /// Where the global keys work: `all` (everywhere), `except` (not in `apps`), `only` (only in
+    /// `apps`), as LuxMorph's settings (apps.rs).
+    pub apps_mode: String,
+    /// Programs by exe name, lower case («photoshop.exe»).
+    pub apps: Vec<String>,
 }
 
 /// The global keys, as «Ctrl+Alt+S». Empty = not set.
@@ -70,6 +75,8 @@ impl Default for Settings {
             dir: String::new(),
             autostart: false,
             ocr_lang: String::new(),
+            apps_mode: "all".into(),
+            apps: Vec::new(),
         }
     }
 }
@@ -129,6 +136,10 @@ pub fn sanitize(mut s: Settings) -> Settings {
     let color = s.color.trim().to_ascii_uppercase();
     s.color = if PALETTE.contains(&color.as_str()) { color } else { DEFAULT_COLOR.into() };
     s.dir = s.dir.trim().to_owned();
+    if !crate::apps::MODES.contains(&s.apps_mode.as_str()) {
+        s.apps_mode = "all".into();
+    }
+    s.apps = crate::apps::clean_list(&s.apps);
     s.ocr_lang = if s.ocr_lang.len() <= 35 && s.ocr_lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { s.ocr_lang } else { String::new() };
     let mut seen: Vec<String> = Vec::new();
     for key in [&mut s.keys.area, &mut s.keys.window, &mut s.keys.screen, &mut s.keys.ocr] {
@@ -243,6 +254,18 @@ mod tests {
         assert_eq!(s.color, DEFAULT_COLOR);
         assert_eq!(s.ocr_lang, "");
         assert_eq!(parse(r##"{"color": "#7fa7c9"}"##).unwrap().color, "#7FA7C9");
+    }
+
+    #[test]
+    fn programs_for_the_keys() {
+        let s = parse(r#"{"apps_mode": "except", "apps": ["C:\\Adobe\\Photoshop.exe", "photoshop.exe", "notes.txt", "Figma.EXE"]}"#).unwrap();
+        assert_eq!(s.apps_mode, "except");
+        assert_eq!(s.apps, vec!["photoshop.exe".to_string(), "figma.exe".to_string()]);
+        assert_eq!(parse(r#"{"apps_mode": "never"}"#).unwrap().apps_mode, "all");
+        assert_eq!((Settings::default().apps_mode.as_str(), Settings::default().apps.len()), ("all", 0));
+        let m = merge(&s, &serde_json::json!({"apps_mode": "only", "apps": ["obs64.exe"]})).unwrap();
+        assert_eq!((m.apps_mode.as_str(), m.apps.as_slice()), ("only", ["obs64.exe".to_string()].as_slice()));
+        assert!(merge(&s, &serde_json::json!({"apps": "photoshop.exe"})).is_err(), "a list, not a string");
     }
 
     #[test]

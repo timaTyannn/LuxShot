@@ -1,5 +1,7 @@
 //! The global keys: one per mode (area, window, screen, text), from the settings. A key another
-//! program already holds is reported to the settings window («taken by another program»).
+//! program already holds is reported to the settings window («taken by another program»). While a
+//! program the keys must not work in is in front (the settings' «Programs», apps.rs), they are let go,
+//! so the press reaches that program.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -17,6 +19,8 @@ pub struct Hotkeys {
     status: Mutex<BTreeMap<String, bool>>,
     /// The settings window is listening for a new combination: no key may fire meanwhile.
     paused: AtomicBool,
+    /// The program in front keeps the combinations to itself («Programs»).
+    held: AtomicBool,
 }
 
 impl Hotkeys {
@@ -32,8 +36,9 @@ impl Hotkeys {
                 log::debug!("cannot unregister a key: {err}");
             }
         }
-        if self.paused.load(Ordering::SeqCst) {
-            // the status stays as the window showed it: it is only listening
+        if self.paused.load(Ordering::SeqCst) || self.held.load(Ordering::SeqCst) {
+            // the status stays as the window showed it: it is only listening, or another program is in
+            // front for a while
             return;
         }
         let mut status = BTreeMap::new();
@@ -77,6 +82,20 @@ impl Hotkeys {
 
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub fn is_held(&self) -> bool {
+        self.held.load(Ordering::SeqCst)
+    }
+
+    /// A program the keys must not work in came to the front (`true`) or left it (`false`): our keys are
+    /// let go or taken back. Nothing happens when that is already so.
+    pub fn hold<R: Runtime>(&self, app: &AppHandle<R>, held: bool, keys: &Keys) {
+        if self.held.swap(held, Ordering::SeqCst) != held {
+            log::info!("keys {} (the program in front)", if held { "let go" } else { "taken back" });
+            self.apply(app, keys);
+        }
     }
 
     /// While the settings window records a combination, our keys are off (else pressing the current
