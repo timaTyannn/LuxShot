@@ -78,7 +78,7 @@ export function WinButton({ title, icon, onClick }: { title: string; icon: strin
  * paper on hover with a line growing under it), the current one on the apricot plate (ink → apricot,
  * 28 high, 12 each side) that slides to the next in 200 ms, E.
  */
-export function Tabs({ tab, setTab, lang }: { tab: Tab; setTab: (t: Tab) => void; lang: string }) {
+export function Tabs({ tab, setTab, lang, dot }: { tab: Tab; setTab: (t: Tab) => void; lang: string; dot?: Tab | null }) {
   const refs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const [plate, setPlate] = useState<{ left: number; width: number } | null>(null);
   const [slide, setSlide] = useState(false);
@@ -120,6 +120,8 @@ export function Tabs({ tab, setTab, lang }: { tab: Tab; setTab: (t: Tab) => void
             className={`group relative z-[1] h-7 px-3 text-[10px] font-light tracking-[0.12em] transition-colors duration-150 ${tab === id ? "text-paper" : "text-ash hover:text-paper"}`}
           >
             {label(id)}
+            {/* a new version waits: an apricot dot on the tab that has it */}
+            {dot === id ? <span aria-hidden="true" className="absolute top-1 right-1 h-1 w-1 rounded-full bg-apricot" /> : null}
             {tab === id ? null : <span aria-hidden="true" className="absolute bottom-0.5 left-3 h-px w-0 bg-ash transition-[width] duration-200 ease-lux group-hover:w-[calc(100%-24px)]" />}
           </button>
         ))}

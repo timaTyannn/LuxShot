@@ -10,7 +10,7 @@ import { COLORS, colorName, inkOn } from "./palette.ts";
 import { norm, placeBars, screenAt, screenOf, type Box } from "./layout.ts";
 import { ICONS, iconBox } from "./icons.ts";
 import { Icon, Kc, KeyButton, Logo, Mouse, MouseHint } from "./ui.tsx";
-import type { View } from "../settings/api.ts";
+import type { Upd, View } from "../settings/api.ts";
 import { Tabs } from "../settings/parts.tsx";
 import { SettingsTab } from "../settings/SettingsTab.tsx";
 import { startTab, tabKey } from "../settings/tabs.ts";
@@ -221,15 +221,17 @@ describe("words", () => {
 
 describe("the settings window's tabs (as LuxMorph's)", () => {
   const view = (patch: Partial<View["settings"]> = {}): View => ({
-    settings: { lang: "auto", keys: { area: "Ctrl+Shift+S", window: "", screen: "", ocr: "Ctrl+Alt+T" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "", apps_mode: "all", apps: [], ...patch },
+    settings: { lang: "auto", keys: { area: "Ctrl+Shift+S", window: "", screen: "", ocr: "Ctrl+Alt+T" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "", apps_mode: "all", apps: [], update_auto: true, ...patch },
     lang: "ru",
     version: "0.0.0",
     dir_label: "",
     dir_path: "",
     file_example: "",
     keys_ok: {},
+    just_updated: false,
   });
-  const tab = (v: View): string => renderToStaticMarkup(<SettingsTab view={v} ocrLangs={[{ tag: "ru", name: "Русский" }]} change={async () => undefined} setError={() => undefined} error="" />);
+  const tab = (v: View, upd: Upd = { state: "idle" }): string =>
+    renderToStaticMarkup(<SettingsTab view={v} ocrLangs={[{ tag: "ru", name: "Русский" }]} change={async () => undefined} setError={() => undefined} error="" upd={upd} onCheck={() => undefined} onInstall={() => undefined} />);
 
   test("Q and E: the first tab and the last, by the key's place", () => {
     const k = (code: string, mods: Partial<KeyLike & { repeat: boolean }> = {}) => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...mods });
@@ -288,6 +290,49 @@ describe("the pen (felt-tip) and picking hand-drawn marks", () => {
     expect(t("toolPen")).toBe("Фломастер");
     setLang("en");
     expect(t("toolPen")).toBe("Pen");
+    setLang("ru");
+  });
+});
+
+describe("updates from GitHub, in «About»", () => {
+  const v: View = {
+    settings: { lang: "auto", keys: { area: "", window: "", screen: "", ocr: "" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "", apps_mode: "all", apps: [], update_auto: true },
+    lang: "ru",
+    version: "0.4.0",
+    dir_label: "",
+    dir_path: "",
+    file_example: "",
+    keys_ok: {},
+    just_updated: false,
+  };
+  const info = { current: "0.4.0", latest: "0.4.1", newer: true, notes: "", size: 1 };
+  const html = (upd: Upd, view: View = v): string =>
+    renderToStaticMarkup(<SettingsTab view={view} ocrLangs={[]} change={async () => undefined} setError={() => undefined} error="" upd={upd} onCheck={() => undefined} onInstall={() => undefined} />);
+  test("the version, the button and the switch", () => {
+    setLang("ru");
+    const h = html({ state: "idle" });
+    for (const w of ["Версия", "0.4.0", "Проверить обновления", "Проверять при открытии настроек", "сверяются по SHA-256"]) expect(h).toContain(w);
+  });
+  test("each state says where it stands", () => {
+    setLang("ru");
+    expect(html({ state: "checking" })).toContain("Проверяю…");
+    expect(html({ state: "latest", info: { ...info, newer: false, latest: "0.4.0" } })).toContain("У тебя последняя версия");
+    const avail = html({ state: "available", info });
+    expect(avail).toContain("Доступна версия 0.4.1");
+    expect(avail).toContain("Обновить до 0.4.1");
+    expect(avail).toContain("Что нового");
+    expect(avail).not.toContain("Проверить обновления");
+    expect(html({ state: "downloading", info, pct: 42 })).toContain("Скачиваю: 42 %");
+    expect(html({ state: "restarting", info })).toContain("Перезапускаю…");
+    expect(html({ state: "error", error: "GitHub не ответил: HTTP 403" })).toContain("HTTP 403");
+    expect(html({ state: "idle" }, { ...v, just_updated: true })).toContain("Обновлено до 0.4.0");
+  });
+  test("in English, and the dot on «Settings» when a version waits", () => {
+    setLang("en");
+    expect(html({ state: "available", info })).toContain("Update to 0.4.1");
+    const tabs = renderToStaticMarkup(<Tabs tab="capture" setTab={() => undefined} lang="en" dot="settings" />);
+    expect(tabs).toContain("bg-apricot");
+    expect(renderToStaticMarkup(<Tabs tab="capture" setTab={() => undefined} lang="en" />)).not.toContain("bg-apricot");
     setLang("ru");
   });
 });

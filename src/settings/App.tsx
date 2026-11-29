@@ -13,7 +13,7 @@ import { chip, record } from "../common/keys.ts";
 import { COLORS, colorName } from "../common/palette.ts";
 import { mountGlow } from "../common/glow.ts";
 import { Icon, Kc, KeyButton, Logo } from "../common/ui.tsx";
-import { call, tauri, type OcrLang, type Role, type View } from "./api.ts";
+import { call, tauri, type OcrLang, type Role, type Upd, type UpdateView, type View } from "./api.ts";
 import { Check, Label, LinkButton, Section, Tabs, WinButton } from "./parts.tsx";
 import { SettingsTab } from "./SettingsTab.tsx";
 import { startTab, tabKey, type Tab } from "./tabs.ts";
@@ -36,6 +36,8 @@ export function App() {
   const [error, setError] = useState("");
   // a page opened in a plain browser may start on `?tab=settings` (to look at it)
   const [tab, setTab] = useState<Tab>(() => (tauri ? "capture" : startTab(location.search)));
+  const [upd, setUpd] = useState<Upd>({ state: "idle" });
+  const autoChecked = useRef(false);
   // the key handlers are registered once and read the latest state from here
   const live = useRef({ view, selected, listening, tab });
   live.current = { view, selected, listening, tab };
@@ -70,8 +72,43 @@ export function App() {
     void call<OcrLang[]>("ocr_languages").then(setOcrLangs, () => setOcrLangs([]));
     if (!tauri) return;
     const off = listen("luxshot://settings", () => void call<View>("settings_get").then(show));
-    return () => void off.then((f) => f());
+    // how much of an update is downloaded
+    const offUpd = listen<{ got: number; total: number }>("luxshot://update", (e) =>
+      setUpd((u) => ("info" in u ? { state: "downloading", info: u.info, pct: e.payload.total ? Math.floor((e.payload.got * 100) / e.payload.total) : 0 } : u)),
+    );
+    return () => {
+      void off.then((f) => f());
+      void offUpd.then((f) => f());
+    };
   }, [show]);
+
+  /** «Check for updates»; `quiet`: the automatic one when the window opens says nothing when it fails. */
+  const checkUpdate = useCallback(async (quiet: boolean) => {
+    setUpd((u) => (quiet ? u : { state: "checking" }));
+    try {
+      const info = await call<UpdateView>("update_check");
+      setUpd({ state: info.newer ? "available" : "latest", info });
+    } catch (e) {
+      setUpd(quiet ? { state: "idle" } : { state: "error", error: String(e instanceof Error ? e.message : e) });
+    }
+  }, []);
+
+  const installUpdate = useCallback(async () => {
+    setUpd((u) => ("info" in u ? { state: "downloading", info: u.info, pct: 0 } : u));
+    try {
+      await call("update_install");
+      setUpd((u) => ("info" in u ? { state: "restarting", info: u.info } : u));
+    } catch (e) {
+      setUpd({ state: "error", error: String(e instanceof Error ? e.message : e) });
+    }
+  }, []);
+
+  // once per window: a quiet look at GitHub when the settings allow it
+  useEffect(() => {
+    if (!view || autoChecked.current || !view.settings.update_auto) return;
+    autoChecked.current = true;
+    void checkUpdate(true);
+  }, [view, checkUpdate]);
 
   // the light from above, behind everything
   useEffect(() => mountGlow(document.body), []);
@@ -192,7 +229,7 @@ export function App() {
           <Logo />
           <span data-tauri-drag-region>LUXSHOT</span>
         </div>
-        <Tabs tab={tab} setTab={setTab} lang={view.lang} />
+        <Tabs tab={tab} setTab={setTab} lang={view.lang} dot={upd.state === "available" ? "settings" : null} />
         <div className="flex">
           <WinButton title={t("minimize")} icon="minus" onClick={() => tauri && void getCurrentWindow().minimize()} />
           <WinButton title={t("hideToTray")} icon="close" onClick={() => tauri && void getCurrentWindow().close()} />
@@ -200,7 +237,7 @@ export function App() {
       </header>
 
       {tab === "settings" ? (
-        <SettingsTab view={view} ocrLangs={ocrLangs} change={change} setError={setError} error={error} />
+        <SettingsTab view={view} ocrLangs={ocrLangs} change={change} setError={setError} error={error} upd={upd} onCheck={() => void checkUpdate(false)} onInstall={() => void installUpdate()} />
       ) : (
         <main className="flex min-h-0 flex-1 gap-8 pt-6 pr-7 pb-[18px] pl-9">
           <section className="flex min-w-0 flex-1 flex-col">

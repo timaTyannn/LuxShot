@@ -6,11 +6,20 @@
 import { useState } from "react";
 import { t } from "../common/i18n.ts";
 import { Icon } from "../common/ui.tsx";
-import { call, tauri, type OcrLang, type RunningApp, type Settings, type View } from "./api.ts";
+import { call, tauri, type OcrLang, type RunningApp, type Settings, type Upd, type View } from "./api.ts";
 import { Check, Label, LinkButton, Section, Segments } from "./parts.tsx";
 
-export function SettingsTab(props: { view: View; ocrLangs: OcrLang[]; change: (patch: Record<string, unknown>) => Promise<void>; setError: (s: string) => void; error: string }) {
-  const { view, ocrLangs, change, setError, error } = props;
+export function SettingsTab(props: {
+  view: View;
+  ocrLangs: OcrLang[];
+  change: (patch: Record<string, unknown>) => Promise<void>;
+  setError: (s: string) => void;
+  error: string;
+  upd: Upd;
+  onCheck: () => void;
+  onInstall: () => void;
+}) {
+  const { view, ocrLangs, change, setError, error, upd, onCheck, onInstall } = props;
   const s = view.settings;
   return (
     <main className="flex min-h-0 flex-1 gap-8 pt-6 pr-7 pb-[18px] pl-9">
@@ -73,11 +82,60 @@ export function SettingsTab(props: { view: View; ocrLangs: OcrLang[]; change: (p
             <span className="text-paper">{t("source")}</span>
             <LinkButton onClick={() => void call("open_source").catch((x) => setError(String(x)))}>github.com/timaTyannn/LuxShot</LinkButton>
           </div>
+          <div className="flex min-h-[26px] items-center justify-between gap-3 text-[12px]">
+            <span className="text-paper">{t("version")}</span>
+            <span className="font-mono text-[12px] text-ash">{view.version}</span>
+          </div>
+          <Update upd={upd} justUpdated={view.just_updated ? view.version : ""} onCheck={onCheck} onInstall={onInstall} setError={setError} />
+          <div className="mt-2">
+            <Check checked={s.update_auto} label={t("updAuto")} onChange={(v) => void change({ update_auto: v })} />
+          </div>
         </Section>
         <div className="flex-1" />
         {error ? <p className="mt-2 mb-0 text-[12px] text-signal">{error}</p> : null}
       </aside>
     </main>
+  );
+}
+
+/**
+ * Updates from GitHub (update.rs): «Check for updates», then «Update to X» when there is a newer release; the
+ * download's progress, then the app restarts itself on the new version.
+ */
+function Update(props: { upd: Upd; justUpdated: string; onCheck: () => void; onInstall: () => void; setError: (s: string) => void }) {
+  const { upd, justUpdated, onCheck, onInstall, setError } = props;
+  const busy = upd.state === "checking" || upd.state === "downloading" || upd.state === "restarting";
+  let line = "";
+  let tone = "text-ash";
+  if (upd.state === "idle" && justUpdated) line = t("updDone", justUpdated);
+  if (upd.state === "checking") line = t("updChecking");
+  if (upd.state === "latest") line = t("updLatest");
+  if (upd.state === "available") [line, tone] = [t("updAvailable", upd.info.latest), "text-paper"];
+  if (upd.state === "downloading") line = t("updDownloading", upd.pct);
+  if (upd.state === "restarting") line = t("updRestarting");
+  if (upd.state === "error") [line, tone] = [upd.error, "text-signal"];
+  const btn = "h-8 border px-3 text-[12px] whitespace-nowrap transition-colors disabled:cursor-default";
+  return (
+    <div className="mt-2.5">
+      <div className="flex items-center gap-2">
+        {upd.state === "available" ? (
+          <button type="button" onClick={onInstall} className={`${btn} border-paper bg-paper font-medium text-ink0 hover:bg-[#f6f2ec]`}>
+            {t("updInstall", upd.info.latest)}
+          </button>
+        ) : (
+          <button type="button" disabled={busy} onClick={onCheck} className={`${btn} ${busy ? "border-l1 text-l2" : "border-l2 text-ash hover:border-ash hover:text-paper"}`}>
+            {t("updCheck")}
+          </button>
+        )}
+        {upd.state === "available" ? <LinkButton onClick={() => void call("update_page").catch((x) => setError(String(x)))}>{t("updNotes")}</LinkButton> : null}
+      </div>
+      {line ? <p className={`mt-1.5 mb-0 text-[12px] leading-[17px] ${tone}`}>{line}</p> : <p className="mt-1.5 mb-0 text-[12px] leading-[17px] text-ash">{t("updLine")}</p>}
+      {upd.state === "downloading" ? (
+        <div className="mt-1.5 h-0.5 w-full bg-l1">
+          <div className="h-full bg-paper transition-[width] duration-150" style={{ width: `${upd.pct}%` }} />
+        </div>
+      ) : null}
+    </div>
   );
 }
 

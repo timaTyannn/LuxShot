@@ -46,6 +46,8 @@ pub struct Settings {
     pub apps_mode: String,
     /// Programs by exe name, lower case («photoshop.exe»).
     pub apps: Vec<String>,
+    /// Look for a new version on GitHub when the settings window opens (update.rs).
+    pub update_auto: bool,
 }
 
 /// The global keys, as «Ctrl+Alt+S». Empty = not set.
@@ -77,6 +79,7 @@ impl Default for Settings {
             ocr_lang: String::new(),
             apps_mode: "all".into(),
             apps: Vec::new(),
+            update_auto: true,
         }
     }
 }

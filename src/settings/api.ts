@@ -19,6 +19,8 @@ export interface Settings {
   apps_mode: "all" | "except" | "only";
   /** Programs by exe name, lower case. */
   apps: string[];
+  /** Look for a new version on GitHub when the settings window opens. */
+  update_auto: boolean;
 }
 
 export interface View {
@@ -29,7 +31,27 @@ export interface View {
   dir_path: string;
   file_example: string;
   keys_ok: Partial<Record<Role, boolean>>;
+  /** This run was started by an update. */
+  just_updated: boolean;
 }
+
+/** What «Check for updates» found (update.rs). */
+export interface UpdateView {
+  current: string;
+  latest: string;
+  newer: boolean;
+  notes: string;
+  size: number;
+}
+
+/** Where the update stands in the window. */
+export type Upd =
+  | { state: "idle" }
+  | { state: "checking" }
+  | { state: "latest" | "available"; info: UpdateView }
+  | { state: "downloading"; info: UpdateView; pct: number }
+  | { state: "restarting"; info: UpdateView }
+  | { state: "error"; error: string };
 
 /** A program with a window open now (for «Add»). */
 export interface RunningApp {
@@ -51,13 +73,14 @@ export function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T>
 const browserLang = (): string => ((globalThis.navigator?.language ?? "en").toLowerCase().startsWith("ru") ? "ru" : "en");
 
 let demo: View = {
-  settings: { lang: "auto", keys: { area: "Ctrl+Shift+S", window: "", screen: "Ctrl+Alt+Q", ocr: "Ctrl+Alt+T" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "", apps_mode: "except", apps: ["photoshop.exe", "figma.exe"] },
+  settings: { lang: "auto", keys: { area: "Ctrl+Shift+S", window: "", screen: "Ctrl+Alt+Q", ocr: "Ctrl+Alt+T" }, after: "panel", format: "png", color: "#D9C26A", dir: "", autostart: false, ocr_lang: "", apps_mode: "except", apps: ["photoshop.exe", "figma.exe"], update_auto: true },
   lang: browserLang(),
   version: "0.3.2",
   dir_label: "",
   dir_path: "C:\\Users\\you\\Pictures\\LuxShot",
   file_example: "",
   keys_ok: { area: true, screen: false, ocr: true },
+  just_updated: false,
 };
 
 function demoCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -76,6 +99,7 @@ function demoCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
       { exe: "winword.exe", title: "Отчёт по практике - Word" },
     ] as T);
   if (cmd === "apps_pick_exe") return Promise.resolve("obs64.exe" as T);
+  if (cmd === "update_check") return Promise.resolve({ current: demo.version, latest: "0.4.1", newer: true, notes: "", size: 4220416 } as T);
   if (cmd === "settings_get" || cmd === "settings_set") {
     const ru = demo.lang === "ru";
     demo.dir_label = ru ? "Изображения\\LuxShot" : "Pictures\\LuxShot";

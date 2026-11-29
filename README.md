@@ -71,7 +71,7 @@ the settings.
 The settings window has two tabs (`Q` and `E` switch them, as in LuxMorph). **Capture**: a key for each
 mode, what happens after a capture (mark-up panel, straight to the clipboard, straight to a file), the
 file format, the mark-up colour, the folder (by default `Pictures\LuxShot`). **Settings**: where the keys
-work, starting with Windows, the interface language, the OCR language, the source code.
+work, starting with Windows, the interface language, the OCR language, the source code and updates.
 
 **Where the keys work**: everywhere, everywhere but the listed programs, or only in them. Programs are
 added from the ones open now or as an `.exe` from disk. While a program the keys must not work in is in
@@ -81,6 +81,10 @@ the same `apps_mode` and `apps` in `settings.json`, is in LuxMorph.
 
 They are kept in `%APPDATA%\LuxShot\settings.json`, the log in `%APPDATA%\LuxShot\logs`. «Start with
 Windows» is the usual `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry.
+
+## Updates
+
+Settings → About → «Check for updates» asks GitHub for the latest release (`api.github.com/repos/timaTyannn/LuxShot/releases/latest`, nothing sent but the request). When it is newer, «Update to X» downloads its portable exe, checks it against the SHA-256 GitHub gives, puts it in place of the running exe (an installed copy keeps its folder, shortcuts and «Apps» entry) and restarts. By default the check also runs quietly when the settings window opens; switch it off with «Check when the settings open». If the folder cannot be written, download the release by hand.
 
 ## Text recognition languages
 
@@ -145,6 +149,8 @@ What needs a real screen (freezing the monitor, the clipboard, the dialogs) is c
 | `src-tauri/src/screenshot.rs` | freezing the monitors, the overlay windows, saving, pins, OCR |
 | `src-tauri/src/table.rs` | tables in recognised text: rows, columns, TSV and HTML |
 | `src-tauri/src/settings.rs`, `hotkeys.rs` | the settings file and the global keys |
+| `src-tauri/src/update.rs` | updates from GitHub: check, download, SHA-256, swap |
+| `src-tauri/src/boost.rs` | the overlay's priority on the processor and the video card |
 | `src-tauri/src/apps.rs` | where the keys work: the program in front, the programs open now |
 | `src-tauri/src/clipboard.rs`, `win.rs` | the clipboard, dialogs, autostart, one running copy |
 | `src/shot/` | the overlay: `engine.ts` draws the frame and the mark-up on a canvas (no React, so it never lags), `Overlay.tsx` is the panels and toasts |

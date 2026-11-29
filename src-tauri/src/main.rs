@@ -18,9 +18,12 @@ mod screenshot;
 mod settings;
 mod table;
 mod tray;
+mod update;
 mod win;
 
 use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -34,9 +37,21 @@ use crate::settings::{Settings, Store};
 const SETTINGS: &str = "settings";
 /// To the settings window: the settings changed elsewhere (the overlay's colour, the tray).
 const EVENT_SETTINGS: &str = "luxshot://settings";
+/// To the settings window: how much of an update is downloaded (`{got, total}`).
+const EVENT_UPDATE: &str = "luxshot://update";
+/// Started by an update (`--after-update`): the settings say so once.
+static JUST_UPDATED: AtomicBool = AtomicBool::new(false);
+
+/// The release «Check for updates» found, for «Update».
+#[derive(Default)]
+struct Updates(Mutex<Option<update::Release>>);
 
 fn main() {
-    let quiet = std::env::args().any(|a| a == "--autostart" || a == "--tray");
+    let args: Vec<String> = std::env::args().collect();
+    let quiet = args.iter().any(|a| a == "--autostart" || a == "--tray");
+    // started by an update: the copy that downloaded it must end first (it holds the single-instance lock)
+    update::wait_for_previous(&args);
+    JUST_UPDATED.store(args.iter().any(|a| a == "--after-update"), Ordering::SeqCst);
     let Some(instance) = win::single_instance() else {
         // the running copy opens its settings
         return;
@@ -50,6 +65,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(store)
         .manage(Hotkeys::default())
+        .manage(Updates::default())
         .invoke_handler(tauri::generate_handler![
             settings_get,
             settings_set,
@@ -61,6 +77,9 @@ fn main() {
             open_source,
             apps_running,
             apps_pick_exe,
+            update_check,
+            update_install,
+            update_page,
             ocr_languages,
             shot_state,
             shot_show,
@@ -87,6 +106,10 @@ fn main() {
         .setup(move |app| {
             let handle = app.handle().clone();
             log::info!("LuxShot {} starting", handle.package_info().version);
+            // what an earlier update left beside the exe
+            if let Ok(exe) = std::env::current_exe() {
+                update::tidy(&exe);
+            }
             let store = handle.state::<Store>();
             if let Some(note) = &store.note {
                 log::warn!("{note}");
@@ -199,6 +222,8 @@ struct SettingsView {
     file_example: String,
     /// role → registered; false = taken by another program.
     keys_ok: BTreeMap<String, bool>,
+    /// This run was started by an update.
+    just_updated: bool,
 }
 
 fn view<R: Runtime>(app: &AppHandle<R>) -> SettingsView {
@@ -211,6 +236,7 @@ fn view<R: Runtime>(app: &AppHandle<R>) -> SettingsView {
         dir_path: dir.to_string_lossy().into_owned(),
         file_example: format!("{}.{}", screenshot::file_stem(), settings.format),
         keys_ok: app.state::<Hotkeys>().status(),
+        just_updated: JUST_UPDATED.load(Ordering::SeqCst),
         settings,
     }
 }
@@ -309,6 +335,81 @@ fn settings_take(app: AppHandle, mode: String) {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || screenshot::start(&handle, &mode, true));
     });
+}
+
+/// What «Check for updates» found.
+#[derive(Serialize)]
+struct UpdateView {
+    current: String,
+    latest: String,
+    /// The latest release is a later version than this one.
+    newer: bool,
+    /// Its notes in the interface language.
+    notes: String,
+    size: u64,
+}
+
+/// «Check for updates»: the latest release on GitHub (update.rs).
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<UpdateView, String> {
+    let found = tauri::async_runtime::spawn_blocking(update::latest).await.map_err(|e| e.to_string())?;
+    let r = found.map_err(|e| format!("{}{e}", i18n::t("GitHub не ответил: ", "GitHub did not answer: ")))?;
+    let current = app.package_info().version.to_string();
+    let view = UpdateView {
+        newer: update::newer(&r.version, &current),
+        latest: r.version.clone(),
+        notes: update::notes_in(&r.notes, i18n::current() == i18n::Lang::Ru),
+        size: r.size,
+        current,
+    };
+    if let Ok(mut f) = app.state::<Updates>().0.lock() {
+        *f = Some(r);
+    }
+    Ok(view)
+}
+
+/// «Update»: downloads the new exe (progress to the window), checks it, puts it in this one's place, starts it
+/// and quits. Nothing changes if any step fails.
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Result<(), String> {
+    let r = app.state::<Updates>().0.lock().ok().and_then(|f| f.clone()).ok_or(i18n::t("Сначала проверь обновления", "Check for updates first"))?;
+    if !update::newer(&r.version, &app.package_info().version.to_string()) {
+        return Err(i18n::t("Это уже последняя версия", "This is the latest version already").into());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (download, _) = update::side_paths(&exe);
+    let (handle, to, release) = (app.clone(), download.clone(), r.clone());
+    let fetched = tauri::async_runtime::spawn_blocking(move || {
+        let mut shown = u64::MAX;
+        update::download(&release, &to, |got, total| {
+            // a step per percent, not per piece
+            let pct = (got * 100).checked_div(total).unwrap_or(0);
+            if pct != shown {
+                shown = pct;
+                let _ = handle.emit_to(SETTINGS, EVENT_UPDATE, serde_json::json!({"got": got, "total": total}));
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let installed = fetched.and_then(|()| update::swap(&exe, &download));
+    if let Err(e) = installed {
+        let _ = std::fs::remove_file(&download);
+        log::warn!("update to {} failed: {e}", r.version);
+        return Err(format!("{}{e}", i18n::t("Не обновилось: ", "Not updated: ")));
+    }
+    update::mark_installed_version(&exe, &r.version);
+    log::info!("updated to {}, starting it", r.version);
+    std::process::Command::new(&exe).arg("--after-update").arg(std::process::id().to_string()).spawn().map_err(|e| e.to_string())?;
+    app.exit(0);
+    Ok(())
+}
+
+/// «What's new»: the release page on GitHub.
+#[tauri::command]
+fn update_page(app: AppHandle) -> Result<(), String> {
+    let page = app.state::<Updates>().0.lock().ok().and_then(|f| f.as_ref().map(|r| r.page.clone())).filter(|p| !p.is_empty());
+    win::open_url(&page.unwrap_or_else(|| format!("https://github.com/{}/releases", update::REPO)))
 }
 
 /// «Source code» on the settings tab: the repository, in the default browser.
@@ -465,6 +566,27 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    /// A command missing from build.rs is refused at run time («not allowed by ACL»), which no other test sees
+    /// (they call the functions directly): every command must be declared and granted to some window.
+    #[test]
+    fn every_command_is_declared_and_granted() {
+        let main = include_str!("main.rs");
+        let start = main.find("generate_handler![").unwrap() + "generate_handler![".len();
+        let handlers: Vec<&str> = main[start..start + main[start..].find(']').unwrap()].split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+        let build = include_str!("../build.rs");
+        let declared: Vec<&str> = build.split('"').skip(1).step_by(2).filter(|s| s.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
+        let mut a = handlers.clone();
+        let mut b = declared.clone();
+        a.sort();
+        b.sort();
+        assert_eq!(a, b, "generate_handler! and build.rs list the same commands");
+        let caps = [include_str!("../capabilities/settings.json"), include_str!("../capabilities/shot.json"), include_str!("../capabilities/pin.json")].concat();
+        for c in handlers {
+            let permission = format!("\"allow-{}\"", c.replace('_', "-"));
+            assert!(caps.contains(&permission), "{c} is granted to no window ({permission})");
+        }
+    }
 
     #[test]
     fn settings_change_saves_and_shows() {
