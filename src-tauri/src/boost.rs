@@ -6,8 +6,8 @@
 
 use std::sync::Mutex;
 
-/// The processes raised now: pid and the CPU priority class each had.
-static RAISED: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
+/// The processes raised now: pid, the CPU priority class and the video card's priority each had.
+static RAISED: Mutex<Vec<(u32, u32, i32)>> = Mutex::new(Vec::new());
 
 /// LuxShot and every process it started (WebView2 starts its browser, which starts the rest).
 #[cfg(windows)]
@@ -48,20 +48,36 @@ pub fn descendants(root: u32, pairs: &[(u32, u32)]) -> Vec<u32> {
     out
 }
 
-/// `D3DKMTSetProcessSchedulingPriorityClass` from gdi32: the video card's scheduling priority of a process.
+/// An export of gdi32 (d3dkmthk.h), found once.
+#[cfg(windows)]
+fn gdi32(name: windows::core::PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+    use windows::core::w;
+    // SAFETY: gdi32 is a system library, loaded for the life of the process.
+    unsafe {
+        let module = GetModuleHandleW(w!("gdi32.dll")).or_else(|_| LoadLibraryW(w!("gdi32.dll"))).ok()?;
+        GetProcAddress(module, name)
+    }
+}
+
+/// `D3DKMTSetProcessSchedulingPriorityClass`: the video card's scheduling priority of a process.
 #[cfg(windows)]
 fn set_gpu_priority(process: windows::Win32::Foundation::HANDLE, class: i32) -> bool {
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
-    use windows::core::{s, w};
     type SetPriority = unsafe extern "system" fn(windows::Win32::Foundation::HANDLE, i32) -> i32;
-    // SAFETY: gdi32 is a system library; the export has this signature (d3dkmthk.h) and takes a live handle.
-    unsafe {
-        let module = GetModuleHandleW(w!("gdi32.dll")).or_else(|_| LoadLibraryW(w!("gdi32.dll")));
-        let Ok(module) = module else { return false };
-        let Some(f) = GetProcAddress(module, s!("D3DKMTSetProcessSchedulingPriorityClass")) else { return false };
-        let f: SetPriority = std::mem::transmute(f);
-        f(process, class) >= 0
-    }
+    let Some(f) = gdi32(windows::core::s!("D3DKMTSetProcessSchedulingPriorityClass")) else { return false };
+    // SAFETY: the export has this signature and takes a live process handle.
+    unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, SetPriority>(f)(process, class) >= 0 }
+}
+
+/// `D3DKMTGetProcessSchedulingPriorityClass`: the priority a process has now (normal when unknown).
+#[cfg(windows)]
+fn gpu_priority(process: windows::Win32::Foundation::HANDLE) -> i32 {
+    type GetPriority = unsafe extern "system" fn(windows::Win32::Foundation::HANDLE, *mut i32) -> i32;
+    let Some(f) = gdi32(windows::core::s!("D3DKMTGetProcessSchedulingPriorityClass")) else { return 2 };
+    let mut class = 2;
+    // SAFETY: the export has this signature; `class` is a local out-value.
+    let ok = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, GetPriority>(f)(process, &mut class) >= 0 };
+    if ok { class } else { 2 }
 }
 
 /// The overlays are up: LuxShot's family goes above normal (CPU and GPU). Twice in a row does nothing more.
@@ -79,11 +95,14 @@ pub fn raise() {
         unsafe {
             let Ok(h) = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { continue };
             let old = GetPriorityClass(h);
-            if old != 0 && SetPriorityClass(h, ABOVE_NORMAL_PRIORITY_CLASS).is_ok() {
-                raised.push((pid, old));
+            let old_gpu = gpu_priority(h);
+            let cpu_ok = old != 0 && SetPriorityClass(h, ABOVE_NORMAL_PRIORITY_CLASS).is_ok();
+            // D3DKMT_SCHEDULINGPRIORITYCLASS_ABOVE_NORMAL, never lower than it was
+            let gpu_ok = old_gpu < 3 && set_gpu_priority(h, 3);
+            gpu += usize::from(gpu_ok);
+            if cpu_ok || gpu_ok {
+                raised.push((pid, if cpu_ok { old } else { 0 }, if gpu_ok { old_gpu } else { -1 }));
             }
-            // D3DKMT_SCHEDULINGPRIORITYCLASS_ABOVE_NORMAL
-            gpu += usize::from(set_gpu_priority(h, 3));
             let _ = CloseHandle(h);
         }
     }
@@ -96,13 +115,17 @@ pub fn lower() {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_CREATION_FLAGS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, SetPriorityClass};
     let Ok(mut raised) = RAISED.lock() else { return };
-    for (pid, old) in raised.drain(..) {
+    for (pid, old, old_gpu) in raised.drain(..) {
         // SAFETY: as in `raise`.
         unsafe {
             let Ok(h) = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { continue };
-            let _ = SetPriorityClass(h, PROCESS_CREATION_FLAGS(old));
-            // D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL
-            set_gpu_priority(h, 2);
+            // exactly what each had, not «normal»
+            if old != 0 {
+                let _ = SetPriorityClass(h, PROCESS_CREATION_FLAGS(old));
+            }
+            if old_gpu >= 0 {
+                set_gpu_priority(h, old_gpu);
+            }
             let _ = CloseHandle(h);
         }
     }
@@ -151,8 +174,11 @@ mod tests {
         use windows::Win32::System::Threading::GetCurrentProcess;
         // SAFETY: the pseudo handle of this process.
         let h = unsafe { GetCurrentProcess() };
-        // above normal is allowed without administrator rights; back to normal
+        // above normal is allowed without administrator rights, and read back; then back to what it was
+        let before = gpu_priority(h);
         assert!(set_gpu_priority(h, 3), "D3DKMTSetProcessSchedulingPriorityClass above normal");
-        assert!(set_gpu_priority(h, 2));
+        assert_eq!(gpu_priority(h), 3);
+        assert!(set_gpu_priority(h, before));
+        assert_eq!(gpu_priority(h), before);
     }
 }
