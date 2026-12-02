@@ -162,7 +162,8 @@ export function App() {
       }
       if ((e.target as HTMLElement)?.tagName === "SELECT") return;
       // Q and E step through the tabs, as in the hub and LuxMorph (by the key's place, so Й and У too)
-      const next = tabKey(e, !!(e.target as HTMLElement)?.closest("input, select, textarea"));
+      // a ticked box keeps the focus but takes no typing: Q and E still switch the tabs
+      const next = tabKey(e, !!(e.target as HTMLElement)?.closest('input:not([type="checkbox"]):not([type="radio"]), select, textarea'));
       if (next) {
         e.preventDefault();
         setTab(next);

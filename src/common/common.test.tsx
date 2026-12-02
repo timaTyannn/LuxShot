@@ -14,7 +14,7 @@ import type { Upd, View } from "../settings/api.ts";
 import { Tabs } from "../settings/parts.tsx";
 import { SettingsTab } from "../settings/SettingsTab.tsx";
 import { startTab, tabKey } from "../settings/tabs.ts";
-import { TOOL_KEYS, toPolyline } from "../shot/engine.ts";
+import { FRAME_W, frameBox, frameHandleAt, resizeFrame, toFrame, TOOL_KEYS, toPolyline, wheelWidth } from "../shot/engine.ts";
 
 const press = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
 
@@ -334,5 +334,37 @@ describe("updates from GitHub, in «About»", () => {
     expect(tabs).toContain("bg-apricot");
     expect(renderToStaticMarkup(<Tabs tab="capture" setTab={() => undefined} lang="en" />)).not.toContain("bg-apricot");
     setLang("ru");
+  });
+});
+
+describe("a frame mark: its handles and its line (owner 2026-12-02)", () => {
+  // drawn from bottom-right to top-left
+  const pts: Array<[number, number]> = [[300, 200], [100, 50]];
+  test("its box, whichever way it was drawn", () => {
+    expect(frameBox(pts)).toEqual([100, 50, 300, 200]);
+  });
+  test("near its line, not inside it", () => {
+    expect(toFrame(pts, 100, 120)).toBe(0);
+    expect(toFrame(pts, 104, 120)).toBe(4);
+    expect(toFrame(pts, 96, 120)).toBe(4);
+    expect(toFrame(pts, 200, 125)).toBe(75);
+    expect(toFrame(pts, 303, 204)).toBe(5);
+  });
+  test("eight handles, 6 px around each", () => {
+    expect(frameHandleAt(pts, 100, 50)).toBe("nw");
+    expect(frameHandleAt(pts, 204, 47)).toBe("n");
+    expect(frameHandleAt(pts, 300, 125)).toBe("e");
+    expect(frameHandleAt(pts, 305, 205)).toBe("se");
+    expect(frameHandleAt(pts, 200, 125)).toBeNull();
+    expect(frameHandleAt(pts, 150, 50)).toBeNull();
+  });
+  test("a handle resizes only its sides", () => {
+    expect(resizeFrame(pts, "se", 40, 30)).toEqual([[100, 50], [340, 230]]);
+    expect(resizeFrame(pts, "w", -20, 99)).toEqual([[80, 50], [300, 200]]);
+    expect(resizeFrame(pts, "n", 99, 10)).toEqual([[100, 60], [300, 200]]);
+  });
+  test("the wheel: up thicker, down thinner, 1…24 px", () => {
+    expect(FRAME_W).toBe(3);
+    expect([wheelWidth(3, -100), wheelWidth(3, 100), wheelWidth(1, 100), wheelWidth(24, -100), wheelWidth(2.6, -1)]).toEqual([4, 2, 1, 24, 4]);
   });
 });

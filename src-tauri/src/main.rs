@@ -588,6 +588,65 @@ mod tests {
         }
     }
 
+    /// The commands a page calls (`invoke("…")`, `call<…>("…")`), from its source.
+    fn commands_in(src: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for word in ["invoke", "call"] {
+            let mut rest = src;
+            while let Some(i) = rest.find(word) {
+                rest = &rest[i + word.len()..];
+                let mut a = rest;
+                // a generic, maybe with nested brackets: invoke<{ a: string }>("…")
+                if a.starts_with('<') {
+                    let mut depth = 0;
+                    for (j, c) in a.char_indices() {
+                        match c {
+                            '<' => depth += 1,
+                            '>' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    a = &a[j + 1..];
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if let Some(b) = a.strip_prefix("(\"")
+                    && let Some(e) = b.find('"')
+                    && !b[..e].is_empty()
+                    && b[..e].chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                {
+                    out.push(b[..e].to_owned());
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Each page may call only what its own window is granted (the settings, the overlays, the pins).
+    #[test]
+    fn each_page_calls_only_what_its_window_may() {
+        let pages: [(&str, &[&str], &str); 3] = [
+            ("settings", &[include_str!("../../src/settings/App.tsx"), include_str!("../../src/settings/SettingsTab.tsx"), include_str!("../../src/settings/api.ts")], include_str!("../capabilities/settings.json")),
+            ("shot", &[include_str!("../../src/shot/engine.ts"), include_str!("../../src/shot/Overlay.tsx")], include_str!("../capabilities/shot.json")),
+            ("pin", &[include_str!("../../src/pin/Pin.tsx")], include_str!("../capabilities/pin.json")),
+        ];
+        let mut seen = 0;
+        for (page, sources, caps) in pages {
+            for cmd in sources.iter().flat_map(|s| commands_in(s)) {
+                seen += 1;
+                let permission = format!("\"allow-{}\"", cmd.replace('_', "-"));
+                assert!(caps.contains(&permission), "the {page} page calls {cmd}, but its window is not granted {permission}");
+            }
+        }
+        assert!(seen >= 20, "the scan found the pages' commands ({seen})");
+        assert_eq!(commands_in(r#"invoke<{ a: string }>("pin_info"); call<View>("settings_get"); callback("x"); invoke(cmd)"#), vec!["pin_info", "settings_get"]);
+    }
+
     #[test]
     fn settings_change_saves_and_shows() {
         let _turn = testing::serial();

@@ -95,7 +95,7 @@ export function Overlay() {
     <div className="fixed inset-0 overflow-hidden bg-ink0 text-paper">
       {/* the picture once, then plain blocks moved over it: nothing full-screen is redrawn on a move */}
       <img ref={frame} alt="" draggable={false} className="pointer-events-none fixed top-0 left-0 block max-w-none select-none" />
-      <div ref={veil} className="pointer-events-none fixed inset-0 [&>i]:absolute [&>i]:top-0 [&>i]:left-0 [&>i]:block [&>i]:h-px [&>i]:w-px [&>i]:origin-top-left [&>i]:bg-black/55">
+      <div ref={veil} className="pointer-events-none fixed inset-0 [&>i]:absolute [&>i]:top-0 [&>i]:left-0 [&>i]:block [&>i]:bg-black/55">
         <i />
         <i />
         <i />

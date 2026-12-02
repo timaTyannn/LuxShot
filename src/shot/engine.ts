@@ -16,7 +16,7 @@
  *
  * Fast whatever the load (owner 2026-11-29: «рисовалось моментально, вне зависимости от того, насколько
  * загружена видеокарта или процессор»): the frozen frame is an <img> shown once; the veil, the selection's
- * frame and the window under the cursor are plain blocks only moved; the marks live on a canvas the size of
+ * frame and the window under the cursor are plain sized blocks, all painted in the same frame; the marks live on a canvas the size of
  * the selection, redrawn only when they change; all of it at most once per screen frame. The magnifier
  * reads the pixel from a copy in memory, never back from the video card.
  */
@@ -72,6 +72,8 @@ interface Mark {
   pts: Array<[number, number]>;
   text?: string;
   n?: number;
+  /** A frame's line, CSS px (the wheel over its line changes it). */
+  w?: number;
 }
 
 export interface Toast {
@@ -129,7 +131,7 @@ const FONT_TEXT = `"Geologica", sans-serif`;
 const FONT_MONO = `"Plex Mono", monospace`;
 const FAIL_TITLE = { copy: "failCopy", save: "failSave", saveas: "failSave", pin: "failPin", ocr: "failOcr" } as const;
 
-type Drag = { kind: "new" | "move" | "resize" | "mark" | "shift"; x0: number; y0: number; start: Sel | null; edge?: string; pts?: Array<[number, number]> };
+type Drag = { kind: "new" | "move" | "resize" | "mark" | "shift" | "frame"; x0: number; y0: number; start: Sel | null; edge?: string; pts?: Array<[number, number]> };
 
 export class Engine {
   private el: Elements | null = null;
@@ -147,6 +149,10 @@ export class Engine {
   /** The hints' size, measured once per frame shown (their words do not change meanwhile). */
   private hintsW = 0;
   private hintsH = 0;
+  /** The line of the next frame: the last one set with the wheel (owner 2026-12-02). */
+  private frameW = FRAME_W;
+  /** «4 px» by the cursor for a moment after the wheel changed a frame's line. */
+  private widthHint: { x: number; y: number; w: number; until: number } | null = null;
   private hoverWin: Sel | null = null;
   private drag: Drag | null = null;
   private mouse = { x: -1, y: -1 };
@@ -202,6 +208,7 @@ export class Engine {
       this.draw();
     });
     onCanvas("pointerdown", (e) => this.down(e));
+    onCanvas("wheel", (e) => this.wheel(e));
     on("pointermove", (e) => this.move(e));
     on("pointerup", (e) => this.up(e));
     onCanvas("dblclick", () => this.ui.phase === "edit" && !this.ui.tool && void this.act("copy"));
@@ -380,15 +387,18 @@ export class Engine {
     // the veil: black 55 %, clear inside the selection
     const [top, left, right, bottom] = Array.from(el.veil.children) as HTMLElement[];
     el.veil.style.display = on ? "block" : "none";
+    // sized blocks, painted with the selection's frame in the same frame: stretched 1 px blocks went to the
+    // screen on the compositor's quicker path and, under load, lagged a frame behind the frame (2026-12-02:
+    // translucent dark rectangles inside the area)
     if (sel) {
       const [x0, y0, x1, y1] = [px(sel.x), px(sel.y), px(sel.x + sel.w), px(sel.y + sel.h)];
-      stretch(top, 0, 0, innerWidth, y0);
-      stretch(left, 0, y0, x0, y1 - y0);
-      stretch(right, x1, y0, innerWidth - x1, y1 - y0);
-      stretch(bottom, 0, y1, innerWidth, innerHeight - y1);
+      place(top, 0, 0, innerWidth, y0);
+      place(left, 0, y0, x0, y1 - y0);
+      place(right, x1, y0, innerWidth - x1, y1 - y0);
+      place(bottom, 0, y1, innerWidth, innerHeight - y1);
     } else {
-      stretch(top, 0, 0, innerWidth, innerHeight);
-      for (const b of [left, right, bottom]) stretch(b, 0, 0, 0, 0);
+      place(top, 0, 0, innerWidth, innerHeight);
+      for (const b of [left, right, bottom]) place(b, 0, 0, 0, 0);
     }
     // the selection: a 1.5 px paper frame and 8 handles 8 × 8
     el.box.style.display = on && sel ? "block" : "none";
@@ -431,7 +441,17 @@ export class Engine {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, sel.w, sel.h);
     this.drawMarks(ctx, this.marks, 1, (sx, sy, sw, sh, dx, dy, dw, dh) => this.mosaic(ctx, sel.x + sx, sel.y + sy, sw, sh, dx, dy, dw, dh));
-    if (this.picked) {
+    if (this.picked?.kind === "rect") {
+      // a picked frame: its eight handles (drag one to resize it)
+      const [x0, y0, x1, y1] = frameBox(this.picked.pts);
+      for (const [hx, hy] of corners({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 })) {
+        ctx.fillStyle = "#ede8e1";
+        ctx.fillRect(Math.round(hx) - 3.5, Math.round(hy) - 3.5, 7, 7);
+        ctx.strokeStyle = "rgba(11, 11, 11, 0.6)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(Math.round(hx) - 3.5, Math.round(hy) - 3.5, 7, 7);
+      }
+    } else if (this.picked) {
       const b = this.bounds(this.picked);
       ctx.strokeStyle = "rgba(237, 232, 225, 0.8)";
       ctx.lineWidth = 1;
@@ -451,6 +471,15 @@ export class Engine {
   private paintChip(): void {
     const chip = this.el?.chip;
     if (!chip) return;
+    const wh = this.widthHint && performance.now() < this.widthHint.until ? this.widthHint : null;
+    if (wh) {
+      // the frame's new line by the cursor
+      chip.innerHTML = `<b>${wh.w}</b><i>px</i>`;
+      chip.style.left = `${wh.x + 16}px`;
+      chip.style.top = `${wh.y - 36}px`;
+      chip.style.opacity = "1";
+      return;
+    }
     const box = this.ui.sel ?? (this.ui.phase === "pick" && !this.drag ? this.hoverWin : null);
     if (!box || !this.shot || !this.img) {
       chip.style.opacity = "0";
@@ -539,8 +568,8 @@ export class Engine {
       c.lineCap = "round";
       c.lineJoin = "round";
       if (m.kind === "rect" && p.length > 1) {
-        // 3 px, r4
-        c.lineWidth = 3 * z;
+        // 3 px by default (the wheel over its line changes it), r4
+        c.lineWidth = (m.w ?? FRAME_W) * z;
         const [[x0, y0], [x1, y1]] = [p[0], p[p.length - 1]];
         const w = Math.abs(x1 - x0);
         const h = Math.abs(y1 - y0);
@@ -624,7 +653,7 @@ export class Engine {
     }
     const xs = m.pts.map((p) => p[0]);
     const ys = m.pts.map((p) => p[1]);
-    const pad = HALF_LINE[m.kind] ?? 0;
+    const pad = m.kind === "rect" ? (m.w ?? FRAME_W) / 2 : (HALF_LINE[m.kind] ?? 0);
     const x = Math.min(...xs) - pad;
     const y = Math.min(...ys) - pad;
     return { x, y, w: Math.max(...xs) + pad - x, h: Math.max(...ys) + pad - y };
@@ -643,8 +672,8 @@ export class Engine {
         const tt = Math.max(0, Math.min(1, ((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / l2));
         if (Math.hypot(x - (x0 + tt * (x1 - x0)), y - (y0 + tt * (y1 - y0))) > 8) continue;
       } else if (m.kind === "rect") {
-        const near = Math.min(Math.abs(x - b.x), Math.abs(x - b.x - b.w), Math.abs(y - b.y), Math.abs(y - b.y - b.h));
-        if (near > 7) continue;
+        // on its line (a thick one is easier to hit), not inside it
+        if (toFrame(m.pts, x, y) > Math.max(7, (m.w ?? FRAME_W) / 2 + 4)) continue;
       } else if (FREEHAND.includes(m.kind)) {
         // on the line itself, not anywhere in its box: a new stroke may start over an old one
         if (toPolyline(m.pts, x, y) > (HALF_LINE[m.kind] ?? 0) + 4) continue;
@@ -686,6 +715,12 @@ export class Engine {
     const sel = this.ui.sel;
     if (this.ui.phase === "edit" && sel) {
       const inSel = x >= sel.x && x <= sel.x + sel.w && y >= sel.y && y <= sel.y + sel.h;
+      // a picked frame's handle: resize the frame (owner 2026-12-02)
+      const handle = this.picked?.kind === "rect" && this.marks.includes(this.picked) ? frameHandleAt(this.picked.pts, x - sel.x, y - sel.y) : null;
+      if (handle && this.picked) {
+        this.drag = { kind: "frame", x0: x, y0: y, start: null, edge: handle, pts: this.picked.pts.map((p) => [...p] as [number, number]) };
+        return;
+      }
       if (inSel) {
         // a mark under the cursor: pick it to move (Del removes it)
         const hit = this.markAt(x - sel.x, y - sel.y);
@@ -707,7 +742,7 @@ export class Engine {
             this.push({ kind: "step", color: this.ui.color, pts: [pt], n: this.marks.filter((m) => m.kind === "step").length + 1 });
             return this.draw();
           }
-          this.push({ kind: tool, color: this.ui.color, pts: [pt, pt] });
+          this.push({ kind: tool, color: this.ui.color, pts: [pt, pt], ...(tool === "rect" ? { w: this.frameW } : {}) });
           this.drag = { kind: "mark", x0: x, y0: y, start: null };
           return;
         }
@@ -756,6 +791,8 @@ export class Engine {
       if (d.edge!.includes("n")) y0 += dy;
       if (d.edge!.includes("s")) y1 += dy;
       this.set({ sel: this.norm(x0, y0, x1, y1) });
+    } else if (d.kind === "frame" && this.picked && d.pts) {
+      this.picked.pts = resizeFrame(d.pts, d.edge ?? "se", dx, dy);
     } else if (d.kind === "shift" && this.picked && d.pts) {
       this.picked.pts = d.pts.map(([px, py]) => [px + dx, py + dy]);
     } else if (d.kind === "mark" && this.ui.sel) {
@@ -766,6 +803,20 @@ export class Engine {
       if (FREEHAND.includes(m.kind)) for (const ev of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) m.pts.push(at(ev));
       else m.pts[1] = at(e);
     }
+    this.draw();
+  }
+
+  /** The wheel over a frame's line: thicker up, thinner down (1…24 px); the next frame takes it too. */
+  private wheel(e: WheelEvent): void {
+    const sel = this.ui.sel;
+    if (this.ui.phase !== "edit" || !sel || !e.deltaY) return;
+    const m = this.markAt(e.clientX - sel.x, e.clientY - sel.y);
+    if (!m || m.kind !== "rect") return;
+    e.preventDefault();
+    m.w = wheelWidth(m.w ?? FRAME_W, e.deltaY);
+    this.frameW = m.w;
+    this.widthHint = { x: e.clientX, y: e.clientY, w: m.w, until: performance.now() + 900 };
+    window.setTimeout(() => this.draw(false), 950);
     this.draw();
   }
 
@@ -845,6 +896,8 @@ export class Engine {
     const sel = this.ui.sel;
     if (this.ui.phase !== "edit" || !sel) return "crosshair";
     const inSel = x >= sel.x && x <= sel.x + sel.w && y >= sel.y && y <= sel.y + sel.h;
+    const handle = this.picked?.kind === "rect" ? frameHandleAt(this.picked.pts, x - sel.x, y - sel.y) : null;
+    if (handle) return `${handle}-resize`;
     if (inSel && this.markAt(x - sel.x, y - sel.y)) return "move";
     if (this.ui.tool) return inSel ? (this.ui.tool === "text" ? "text" : "crosshair") : "default";
     const edge = corners(sel).find(([hx, hy]) => Math.abs(hx - x) < 8 && Math.abs(hy - y) < 8)?.[2];
@@ -1071,6 +1124,47 @@ export interface OcrResult {
 /** Keys 1–7 pick the tools. */
 export const TOOL_KEYS: Record<string, Tool> = { "1": "arrow", "2": "rect", "3": "marker", "4": "pen", "5": "text", "6": "blur", "7": "step" };
 
+/** A frame's line when nothing else was set, CSS px. */
+export const FRAME_W = 3;
+
+/** A frame mark's box as [x0, y0, x1, y1], left and top first (it may have been drawn either way). */
+export function frameBox(pts: Array<[number, number]>): [number, number, number, number] {
+  const [[ax, ay], [bx, by]] = [pts[0], pts[pts.length - 1]];
+  return [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
+}
+
+/** How far a point is from a frame's line (inside or outside it). */
+export function toFrame(pts: Array<[number, number]>, x: number, y: number): number {
+  const [x0, y0, x1, y1] = frameBox(pts);
+  const inside = x >= x0 && x <= x1 && y >= y0 && y <= y1;
+  if (inside) return Math.min(x - x0, x1 - x, y - y0, y1 - y);
+  return Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
+}
+
+/** The handle of a frame under a point (within 6 px): "nw", "n", … "w"; null when none. */
+export function frameHandleAt(pts: Array<[number, number]>, x: number, y: number): string | null {
+  const [x0, y0, x1, y1] = frameBox(pts);
+  return corners({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }).find(([hx, hy]) => Math.abs(hx - x) <= 6 && Math.abs(hy - y) <= 6)?.[2] ?? null;
+}
+
+/** A frame resized by dragging its handle `edge` by dx, dy from where it was (`start`). */
+export function resizeFrame(start: Array<[number, number]>, edge: string, dx: number, dy: number): Array<[number, number]> {
+  let [x0, y0, x1, y1] = frameBox(start);
+  if (edge.includes("w")) x0 += dx;
+  if (edge.includes("e")) x1 += dx;
+  if (edge.includes("n")) y0 += dy;
+  if (edge.includes("s")) y1 += dy;
+  return [
+    [x0, y0],
+    [x1, y1],
+  ];
+}
+
+/** A frame's line after one wheel step: up (deltaY < 0) thicker, down thinner, 1…24 px. */
+export function wheelWidth(w: number, deltaY: number): number {
+  return Math.min(24, Math.max(1, Math.round(w) + (deltaY < 0 ? 1 : -1)));
+}
+
 /** How far a point is from a line through `pts` (a single point: from it). */
 export function toPolyline(pts: Array<[number, number]>, x: number, y: number): number {
   if (pts.length === 1) return Math.hypot(x - pts[0][0], y - pts[0][1]);
@@ -1089,11 +1183,6 @@ type Pix = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: numb
 
 /** The next screen frame (a timer where there is no screen, as in the tests). */
 const nextFrame = (fn: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(fn) : (setTimeout(fn, 16) as unknown as number));
-
-/** A 1 × 1 px block stretched to x, y, w × h: only the compositor moves it (no layout, no repaint). */
-function stretch(d: HTMLElement, x: number, y: number, w: number, h: number): void {
-  d.style.transform = `translate(${x}px, ${y}px) scale(${Math.max(0, w)}, ${Math.max(0, h)})`;
-}
 
 /** A block at x, y, w × h CSS px (moved, never repainted). */
 function place(d: HTMLElement, x: number, y: number, w: number, h: number): void {
