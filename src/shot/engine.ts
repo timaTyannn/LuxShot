@@ -24,7 +24,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { setLang, t, lines, words } from "../common/i18n.ts";
 import { COLORS, inkOn } from "../common/palette.ts";
-import { clamp, norm as normIn, screenAt as screenAtIn, screenOf as screenOfIn, type Box, type Screen } from "../common/layout.ts";
+import { clamp, fit as fitIn, norm as normIn, screenAt as screenAtIn, screenOf as screenOfIn, type Box, type Screen } from "../common/layout.ts";
 
 export interface WinRect {
   x: number;
@@ -475,8 +475,10 @@ export class Engine {
     if (wh) {
       // the frame's new line by the cursor
       chip.innerHTML = `<b>${wh.w}</b><i>px</i>`;
-      chip.style.left = `${wh.x + 16}px`;
-      chip.style.top = `${wh.y - 36}px`;
+      // by the cursor, inside its monitor's work area like the other hints
+      const p = fitIn(wh.x + 16, wh.y - 36, chip.offsetWidth || 60, chip.offsetHeight || 26, this.screenOf({ x: wh.x, y: wh.y, w: 1, h: 1 }).work);
+      chip.style.left = `${p.x}px`;
+      chip.style.top = `${p.y}px`;
       chip.style.opacity = "1";
       return;
     }
