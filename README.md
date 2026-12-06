@@ -2,10 +2,35 @@
 
 Screenshots for Windows. Press a key, the screen under the cursor freezes, you pick an area or a window,
 mark it up and copy it, save it, pin it over your other windows, or copy the text in it. Everything
-happens on your computer: LuxShot has no account, no upload and no telemetry, and it makes no network
-requests.
+happens on your computer: LuxShot has no account, no upload and no telemetry. The one request it makes
+is the update check to GitHub, and the automatic one can be switched off.
+
+**Version 0.4.1**, 2 December 2026: [download](../../releases/latest)
 
 [Русская версия](README.ru.md)
+
+![Mark-up over a frozen screen: a highlighter, the pen, pixelation, numbered steps, a red arrow and text; the tools on the left, the actions below](docs/screenshots/markup-en.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/select-en.png" alt="Choosing: the window under the cursor is outlined, the magnifier shows the pixel and its colour, the keys are listed below"></td>
+    <td width="50%"><img src="docs/screenshots/frame-en.png" alt="A picked frame with eight handles; the wheel over its line has made it 6 px"></td>
+  </tr>
+  <tr>
+    <td>Choosing: click a window or drag an area; the magnifier gives the pixel's colour</td>
+    <td>A picked frame resizes by its handles; the wheel over its line sets the width</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/capture-en.png" alt="The settings window, the Capture tab: the four ways to capture with their keys, what happens after a capture, the file format, the colour, the folder"></td>
+    <td><img src="docs/screenshots/settings-en.png" alt="The settings window, the Settings tab: where the keys work with a list of programs, the language, text recognition, About and updates"></td>
+  </tr>
+  <tr>
+    <td>The «Capture» tab: a key for each mode (one taken by another program turns red), what happens after a capture, the format, the colour, the folder</td>
+    <td>The «Settings» tab: where the keys work, the language, text recognition, updates</td>
+  </tr>
+</table>
+
+<sub>The pictures come from the demo pages (`bun run dev`): the desktop behind them is drawn.</sub>
 
 ## What it does
 
@@ -23,9 +48,16 @@ requests.
 - **Text and tables from the screen.** Windows' own offline OCR reads the selected area and copies the
   text. When the words stand in columns, it is copied as a table: pasted into Excel, Google Sheets or
   Word it lands cell by cell («As text» in the toast gives plain lines instead).
+- **At once on a busy machine.** While the overlay is open, LuxShot raises its priority on the processor
+  and the video card (and puts it back after), so a game or a render in the background does not hold up
+  the selection or the marks.
 - **The overlay and pinned pictures never get into a capture**, and «Take» in the settings hides the
   settings window first.
 - **Tray and global keys.** LuxShot lives in the tray. Every capture mode can have its own key.
+- **Keys by program.** The keys can work everywhere, everywhere but the programs you list, or only in
+  them: in Photoshop `Ctrl+Shift+S` can stay its own «Save as».
+- **Updates from GitHub.** «Check for updates» in the settings downloads a newer release, checks its
+  SHA-256 and puts it in place of the running copy.
 - **Russian and English** interface, following Windows by default.
 
 ## Install
@@ -85,7 +117,7 @@ Windows» is the usual `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entr
 
 ## Updates
 
-Settings → About → «Check for updates» asks GitHub for the latest release (`api.github.com/repos/timaTyannn/LuxShot/releases/latest`, nothing sent but the request). When it is newer, «Update to X» downloads its portable exe, checks it against the SHA-256 GitHub gives, puts it in place of the running exe (an installed copy keeps its folder, shortcuts and «Apps» entry) and restarts. By default the check also runs quietly when the settings window opens; switch it off with «Check when the settings open». If the folder cannot be written, download the release by hand.
+Settings → About → «Check for updates» asks GitHub for the latest release (`api.github.com/repos/timaTyannn/LuxShot/releases/latest`, nothing sent but the request). When it is newer, «Update to X» downloads its portable exe, checks it against the SHA-256 GitHub gives, puts it in place of the running exe (an installed copy keeps its folder, shortcuts and «Apps» entry) and restarts. By default the check also runs quietly when the settings window opens; switch it off with «Check when the settings open». If the folder cannot be written, download the release by hand. An apricot dot on the «Settings» tab says a new version is waiting. Copies from 0.4.0 on update themselves; 0.3.x and older need one download by hand.
 
 ## Text recognition languages
 
@@ -138,8 +170,9 @@ panels' layout around the area, the keycaps, icons and colours (React components
 `bun test --coverage` shows it covers those modules fully). `cargo test` drives the shell on tauri's mock runtime, with no window and no
 screen capture: saving in each format, refusals, text recognition on a blank area, tables from word
 boxes and the clipboard's HTML, how monitors are grouped, the frame protocol, pins, the settings file,
-the «where the keys work» rule and the global keys (on Ctrl+Alt+Shift+F24, so nothing of yours is
-taken).
+the «where the keys work» rule, updates (comparing versions, the file to take, the notes in your
+language, swapping the exe), the overlay's priority and its undo, and the global keys (on
+Ctrl+Alt+Shift+F24, so nothing of yours is taken).
 What needs a real screen (freezing the monitor, the clipboard, the dialogs) is checked by hand.
 
 ## How it is put together
@@ -154,11 +187,12 @@ What needs a real screen (freezing the monitor, the clipboard, the dialogs) is c
 | `src-tauri/src/boost.rs` | the overlay's priority on the processor and the video card |
 | `src-tauri/src/apps.rs` | where the keys work: the program in front, the programs open now |
 | `src-tauri/src/clipboard.rs`, `win.rs` | the clipboard, dialogs, autostart, one running copy |
-| `src/shot/` | the overlay: `engine.ts` draws the frame and the mark-up on a canvas (no React, so it never lags), `Overlay.tsx` is the panels and toasts |
+| `src/shot/` | the overlay: `engine.ts` draws the frozen frame, the darkening and the mark-up without React (the frame is a picture shown once, the marks a canvas the size of the area), `Overlay.tsx` is the panels and toasts |
 | `src/pin/` | a pinned picture |
-| `src/settings/` | the settings window: `App.tsx` the capture tab, `SettingsTab.tsx` the settings tab |
+| `src/settings/` | the settings window: `App.tsx` the window and the capture tab, `SettingsTab.tsx` the settings tab, `parts.tsx` and `tabs.ts` the controls and the tabs |
 | `src/common/` | words in both languages, key recording, the Tailwind theme, icons, keys, colours, the panels' layout |
 | `scripts/` | the release build, the icon drawing |
+| `docs/screenshots/` | the pictures in this README, taken from the demo pages |
 
 The frozen frames go from Rust to the overlays as plain BMPs over LuxShot's own `luxshot://` protocol,
 never as base64 through IPC, so even a 4K monitor appears at once. Monitors with the same scale share one

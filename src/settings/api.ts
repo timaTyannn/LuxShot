@@ -99,7 +99,7 @@ function demoCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
       { exe: "winword.exe", title: "Отчёт по практике - Word" },
     ] as T);
   if (cmd === "apps_pick_exe") return Promise.resolve("obs64.exe" as T);
-  if (cmd === "update_check") return Promise.resolve({ current: demo.version, latest: "0.4.1", newer: true, notes: "", size: 4220416 } as T);
+  if (cmd === "update_check") return Promise.resolve({ current: demo.version, latest: demo.version, newer: false, notes: "", size: 4220416 } as T);
   if (cmd === "settings_get" || cmd === "settings_set") {
     const ru = demo.lang === "ru";
     demo.dir_label = ru ? "Изображения\\LuxShot" : "Pictures\\LuxShot";
