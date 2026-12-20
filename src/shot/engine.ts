@@ -72,7 +72,7 @@ interface Mark {
   pts: Array<[number, number]>;
   text?: string;
   n?: number;
-  /** A frame's line, CSS px (the wheel over its line changes it). */
+  /** A frame's line or a blur's block, CSS px (the wheel over the mark changes it). */
   w?: number;
 }
 
@@ -124,8 +124,6 @@ export interface Elements {
   hints: HTMLElement;
 }
 
-/** The mosaic's block, CSS px (blocks of 12 hide text better than a blur). */
-const BLOCK = 12;
 const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
 const FONT_TEXT = `"Geologica", sans-serif`;
 const FONT_MONO = `"Plex Mono", monospace`;
@@ -151,7 +149,9 @@ export class Engine {
   private hintsH = 0;
   /** The line of the next frame: the last one set with the wheel (owner 2026-12-02). */
   private frameW = FRAME_W;
-  /** «4 px» by the cursor for a moment after the wheel changed a frame's line. */
+  /** The strength of the next blur: the last one set with the wheel (owner 2026-12-20). */
+  private blurW = BLOCK;
+  /** «4 px» by the cursor for a moment after the wheel changed a frame's line or a blur's strength. */
   private widthHint: { x: number; y: number; w: number; until: number } | null = null;
   private hoverWin: Sel | null = null;
   private drag: Drag | null = null;
@@ -440,7 +440,7 @@ export class Engine {
     this.marksDirty = false;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, sel.w, sel.h);
-    this.drawMarks(ctx, this.marks, 1, (sx, sy, sw, sh, dx, dy, dw, dh) => this.mosaic(ctx, sel.x + sx, sel.y + sy, sw, sh, dx, dy, dw, dh));
+    this.drawMarks(ctx, this.marks, 1, (sx, sy, sw, sh, dx, dy, dw, dh, block) => this.mosaic(ctx, sel.x + sx, sel.y + sy, sw, sh, dx, dy, dw, dh, block));
     if (this.picked?.kind === "rect") {
       // a picked frame: its eight handles (drag one to resize it)
       const [x0, y0, x1, y1] = frameBox(this.picked.pts);
@@ -473,7 +473,7 @@ export class Engine {
     if (!chip) return;
     const wh = this.widthHint && performance.now() < this.widthHint.until ? this.widthHint : null;
     if (wh) {
-      // the frame's new line by the cursor
+      // the frame's new line (the blur's new block) by the cursor
       chip.innerHTML = `<b>${wh.w}</b><i>px</i>`;
       // by the cursor, inside its monitor's work area like the other hints
       const p = fitIn(wh.x + 16, wh.y - 36, chip.offsetWidth || 60, chip.offsetHeight || 26, this.screenOf({ x: wh.x, y: wh.y, w: 1, h: 1 }).work);
@@ -619,7 +619,7 @@ export class Engine {
         c.stroke();
       } else if (m.kind === "blur" && p.length > 1) {
         const b = this.bounds(m);
-        if (b.w > 2 && b.h > 2) pix(b.x, b.y, b.w, b.h, b.x * z, b.y * z, b.w * z, b.h * z);
+        if (b.w > 2 && b.h > 2) pix(b.x, b.y, b.w, b.h, b.x * z, b.y * z, b.w * z, b.h * z, m.w ?? BLOCK);
       } else if (m.kind === "text" && m.text) {
         // SemiBold 20 in the colour, a soft dark halo
         c.font = `600 ${20 * z}px ${FONT_TEXT}`;
@@ -661,10 +661,11 @@ export class Engine {
     return { x, y, w: Math.max(...xs) + pad - x, h: Math.max(...ys) + pad - y };
   }
 
-  /** The topmost mark under a point (selection CSS px), within a few px of its line. */
-  private markAt(x: number, y: number): Mark | null {
+  /** The topmost mark under a point (selection CSS px), within a few px of its line; `kinds`: only these. */
+  private markAt(x: number, y: number, kinds?: Tool[]): Mark | null {
     for (let i = this.marks.length - 1; i >= 0; i--) {
       const m = this.marks[i];
+      if (kinds && !kinds.includes(m.kind)) continue;
       const b = this.bounds(m);
       const slack = 6;
       if (x < b.x - slack || x > b.x + b.w + slack || y < b.y - slack || y > b.y + b.h + slack) continue;
@@ -685,17 +686,20 @@ export class Engine {
     return null;
   }
 
-  /** The mosaic: the frame's area squeezed to blocks of 12 CSS px, stretched without smoothing. */
-  private mosaic(c: CanvasRenderingContext2D, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void {
+  /** The mosaic: the frame's area squeezed to blocks of `block` CSS px, stretched without smoothing. */
+  private mosaic(c: CanvasRenderingContext2D, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, block: number): void {
     if (!this.img || !this.shot) return;
     const f = 1 / this.k();
-    const key = `${sx},${sy},${sw},${sh}`;
+    const key = `${sx},${sy},${sw},${sh},${block}`;
     let tmp = this.mosaics.get(key);
     if (!tmp) {
       tmp = document.createElement("canvas");
-      tmp.width = Math.max(1, Math.round(sw / BLOCK));
-      tmp.height = Math.max(1, Math.round(sh / BLOCK));
-      tmp.getContext("2d")!.drawImage(this.img, sx * f, sy * f, sw * f, sh * f, 0, 0, tmp.width, tmp.height);
+      tmp.width = Math.max(1, Math.round(sw / block));
+      tmp.height = Math.max(1, Math.round(sh / block));
+      const g = tmp.getContext("2d")!;
+      // each block is the average of its area: the default samples a few points, big blocks came out blank
+      g.imageSmoothingQuality = "medium";
+      g.drawImage(this.img, sx * f, sy * f, sw * f, sh * f, 0, 0, tmp.width, tmp.height);
       if (this.mosaics.size > 64) this.mosaics.clear();
       this.mosaics.set(key, tmp);
     }
@@ -744,7 +748,7 @@ export class Engine {
             this.push({ kind: "step", color: this.ui.color, pts: [pt], n: this.marks.filter((m) => m.kind === "step").length + 1 });
             return this.draw();
           }
-          this.push({ kind: tool, color: this.ui.color, pts: [pt, pt], ...(tool === "rect" ? { w: this.frameW } : {}) });
+          this.push({ kind: tool, color: this.ui.color, pts: [pt, pt], ...(tool === "rect" ? { w: this.frameW } : tool === "blur" ? { w: this.blurW } : {}) });
           this.drag = { kind: "mark", x0: x, y0: y, start: null };
           return;
         }
@@ -808,15 +812,18 @@ export class Engine {
     this.draw();
   }
 
-  /** The wheel over a frame's line: thicker up, thinner down (1…24 px); the next frame takes it too. */
+  /**
+   * The wheel over a frame's line: thicker up, thinner down (1…24 px); anywhere over a blur: stronger up,
+   * weaker down (blocks of 4…48 px). The next frame or blur takes it too.
+   */
   private wheel(e: WheelEvent): void {
     const sel = this.ui.sel;
     if (this.ui.phase !== "edit" || !sel || !e.deltaY) return;
-    const m = this.markAt(e.clientX - sel.x, e.clientY - sel.y);
-    if (!m || m.kind !== "rect") return;
+    const m = this.markAt(e.clientX - sel.x, e.clientY - sel.y, ["rect", "blur"]);
+    if (!m) return;
     e.preventDefault();
-    m.w = wheelWidth(m.w ?? FRAME_W, e.deltaY);
-    this.frameW = m.w;
+    if (m.kind === "blur") m.w = this.blurW = wheelBlock(m.w ?? BLOCK, e.deltaY);
+    else m.w = this.frameW = wheelWidth(m.w ?? FRAME_W, e.deltaY);
     this.widthHint = { x: e.clientX, y: e.clientY, w: m.w, until: performance.now() + 900 };
     window.setTimeout(() => this.draw(false), 950);
     this.draw();
@@ -977,7 +984,7 @@ export class Engine {
     out.height = rect[3];
     const c = out.getContext("2d")!;
     c.drawImage(this.img, rect[0], rect[1], rect[2], rect[3], 0, 0, rect[2], rect[3]);
-    this.drawMarks(c, this.marks, f, (sx, sy, sw, sh, dx, dy, dw, dh) => this.mosaic(c, sel.x + sx, sel.y + sy, sw, sh, dx, dy, dw, dh));
+    this.drawMarks(c, this.marks, f, (sx, sy, sw, sh, dx, dy, dw, dh, block) => this.mosaic(c, sel.x + sx, sel.y + sy, sw, sh, dx, dy, dw, dh, block));
     return { data: out.toDataURL(mime, 0.92), rect };
   }
 
@@ -1129,6 +1136,9 @@ export const TOOL_KEYS: Record<string, Tool> = { "1": "arrow", "2": "rect", "3":
 /** A frame's line when nothing else was set, CSS px. */
 export const FRAME_W = 3;
 
+/** The mosaic's block when nothing else was set, CSS px (blocks of 12 hide text better than a blur). */
+export const BLOCK = 12;
+
 /** A frame mark's box as [x0, y0, x1, y1], left and top first (it may have been drawn either way). */
 export function frameBox(pts: Array<[number, number]>): [number, number, number, number] {
   const [[ax, ay], [bx, by]] = [pts[0], pts[pts.length - 1]];
@@ -1167,6 +1177,11 @@ export function wheelWidth(w: number, deltaY: number): number {
   return Math.min(24, Math.max(1, Math.round(w) + (deltaY < 0 ? 1 : -1)));
 }
 
+/** A blur's block after one wheel step: up (deltaY < 0) coarser, down finer, 4…48 px by 2. */
+export function wheelBlock(w: number, deltaY: number): number {
+  return Math.min(48, Math.max(4, Math.round(w / 2) * 2 + (deltaY < 0 ? 2 : -2)));
+}
+
 /** How far a point is from a line through `pts` (a single point: from it). */
 export function toPolyline(pts: Array<[number, number]>, x: number, y: number): number {
   if (pts.length === 1) return Math.hypot(x - pts[0][0], y - pts[0][1]);
@@ -1181,7 +1196,7 @@ export function toPolyline(pts: Array<[number, number]>, x: number, y: number): 
   return best;
 }
 
-type Pix = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) => void;
+type Pix = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, block: number) => void;
 
 /** The next screen frame (a timer where there is no screen, as in the tests). */
 const nextFrame = (fn: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(fn) : (setTimeout(fn, 16) as unknown as number));

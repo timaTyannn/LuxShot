@@ -5,7 +5,7 @@ mark it up and copy it, save it, pin it over your other windows, or copy the tex
 happens on your computer: LuxShot has no account, no upload and no telemetry. The one request it makes
 is the update check to GitHub, and the automatic one can be switched off.
 
-**Version 0.4.1**, 2 December 2026: [download](../../releases/latest)
+**Version 0.4.2**, 20 December 2026: [download](../../releases/latest)
 
 [Русская версия](README.ru.md)
 
@@ -41,7 +41,7 @@ is the update check to GitHub, and the automatic one can be switched off.
   selection (inside its work area, never over the taskbar, a neighbour or the empty corners between
   monitors).
 - **Mark-up.** Arrow, frame, highlighter, a solid pen, text, pixelation (hides text better than blur) and numbered
-  steps, in twelve colours. Marks can be moved and deleted, `Ctrl+Z` / `Ctrl+Y` undo and redo. A picked frame resizes by its handles; the wheel over a frame's line makes it thicker or thinner.
+  steps, in twelve colours. Marks can be moved and deleted, `Ctrl+Z` / `Ctrl+Y` undo and redo. A picked frame resizes by its handles; the wheel over a frame's line makes it thicker or thinner, over a pixelated area it makes the blocks coarser or finer.
 - **Copy, save, pin.** The clipboard gets a PNG that keeps every pixel. Files are saved as PNG, JPEG or
   WebP without a dialog (`Ctrl+Shift+S` asks where). A pinned picture floats over all windows: drag it,
   scroll to zoom, double-click for 100 %.
@@ -92,6 +92,7 @@ Windows 11, and installed on almost every Windows 10 with Edge).
 | marking up | `T`, `P` | copy the text, pin over windows |
 | marking up | `Del`, `Ctrl+Z`, `Ctrl+Y` | delete the picked mark, undo, redo |
 | marking up | the wheel over a frame's line | its thickness, 1 to 24 px (the next frame takes it too) |
+| marking up | the wheel over a pixelated area | its strength, blocks of 4 to 48 px (the next one takes it too; small blocks can leave the text readable) |
 | marking up | right click | choose another area |
 | pinned | drag, wheel, double click | move, zoom 25…400 %, 100 % |
 | pinned | right click, `Ctrl+C`, `Ctrl+S`, `Esc` | menu, copy, save, close |

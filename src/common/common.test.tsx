@@ -14,7 +14,7 @@ import type { Upd, View } from "../settings/api.ts";
 import { Tabs } from "../settings/parts.tsx";
 import { SettingsTab } from "../settings/SettingsTab.tsx";
 import { startTab, tabKey } from "../settings/tabs.ts";
-import { FRAME_W, frameBox, frameHandleAt, resizeFrame, toFrame, TOOL_KEYS, toPolyline, wheelWidth } from "../shot/engine.ts";
+import { BLOCK, FRAME_W, frameBox, frameHandleAt, resizeFrame, toFrame, TOOL_KEYS, toPolyline, wheelBlock, wheelWidth } from "../shot/engine.ts";
 
 const press = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
 
@@ -366,5 +366,9 @@ describe("a frame mark: its handles and its line (owner 2026-12-02)", () => {
   test("the wheel: up thicker, down thinner, 1…24 px", () => {
     expect(FRAME_W).toBe(3);
     expect([wheelWidth(3, -100), wheelWidth(3, 100), wheelWidth(1, 100), wheelWidth(24, -100), wheelWidth(2.6, -1)]).toEqual([4, 2, 1, 24, 4]);
+  });
+  test("over a blur the wheel sets its block: up coarser, down finer, 4…48 px by 2 (owner 2026-12-20)", () => {
+    expect(BLOCK).toBe(12);
+    expect([wheelBlock(12, -100), wheelBlock(12, 100), wheelBlock(4, 100), wheelBlock(48, -100)]).toEqual([14, 10, 4, 48]);
   });
 });
